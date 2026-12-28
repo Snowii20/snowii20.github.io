@@ -4,43 +4,54 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atrapa un millón</title>
-<meta name="description" content="Entra desde el móvil, reparte tu dinero en las trampillas y deja siempre una vacía. Juego casero para jugar con amigos.">
+<meta name="description" content="Juega online contra otra persona o con tus amigos: reparte tu dinero en las trampillas y deja siempre una vacía. Gratis y sin registro.">
 <meta property="og:title" content="Atrapa un millón">
-<meta property="og:description" content="Entra, pon tu nombre y defiende tus 500.000 €.">
+<meta property="og:description" content="Pon tu nombre, busca rival y defiende tus 500.000 €.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0b2f33">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;800&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div id="net" role="status" hidden>Sin conexión. Reintentando…</div>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
 
 <!-- Entrada -->
 <main id="home" class="view">
-  <header class="top"><button type="button" data-rank>Ranking</button></header>
+  <header class="top"><p id="on" role="status" hidden><i></i><span></span></p><button type="button" data-rank>Ranking</button></header>
   <div class="stage" aria-hidden="true"><div class="rain"></div><div class="hatch"><i></i><i></i></div></div>
   <form id="join" autocomplete="off" novalidate>
     <h1>Atrapa un millón</h1>
     <p class="lead">Por turnos, reparte tu dinero en las trampillas. Las falsas se abren y se lo tragan.</p>
-    <div id="nameBox"><label for="name">Tu nombre</label>
-      <input id="name" maxlength="16" enterkeyhint="done" autocapitalize="words"></div>
+    <div id="nameBox"><div class="nameRow"><label for="name">Tu nombre</label><button type="button" class="plain" id="haveOne">Ya tengo perfil</button></div>
+      <input id="name" maxlength="16" enterkeyhint="done" autocapitalize="words">
+      <div id="taken" role="alert" hidden><p></p><button type="button" id="useAlt"></button><button type="button" id="isMe">Soy yo: entrar con mi clave</button></div></div>
+    <button type="button" id="card" hidden></button>
     <div id="invited" hidden>
       <button type="button" class="big" id="enter"></button>
-      <div class="or">o juega en otra sala</div>
+      <div class="or">o si no</div>
     </div>
     <div id="choose">
-      <button type="button" class="big" id="create">Crear sala</button>
-      <p class="note">Serás el administrador y te daremos un código para los demás.</p>
-      <div class="or">o únete a una sala</div>
+      <button type="button" class="big" id="online">Jugar online</button>
+      <p class="note" id="onNote">Te buscamos un rival al azar.</p>
+      <div class="or">o juega con amigos</div>
+      <button type="button" class="pale" id="create">Crear sala</button>
       <div class="codeRow"><input id="code" inputmode="numeric" maxlength="4" enterkeyhint="go" placeholder="Código" aria-label="Código de la sala, 4 cifras"><button id="joinBtn">Unirme</button></div>
       <button type="button" class="plain" id="back" hidden></button>
     </div>
-    <p class="fine">Juego casero entre amigos, sin relación con el programa de televisión. El dinero es de mentira.</p>
+    <p class="fine">Juego gratuito hecho por aficionados, sin relación con el programa de televisión. El dinero es de mentira. Guardamos tu nombre y tus partidas; puedes borrarlos desde tu perfil.</p>
   </form>
+</main>
+
+<!-- Buscando rival -->
+<main id="search" class="view" hidden>
+  <div class="stage" aria-hidden="true"><div class="rain"></div><div class="hatch"><i></i><i></i></div></div>
+  <div class="say"><h2>Buscando rival</h2><p id="huntTime"></p><p id="huntNote" role="status"></p>
+    <button type="button" class="pale" id="callMate" hidden>Invitar a alguien</button>
+    <button type="button" class="plain" id="stopHunt">Dejar de buscar</button></div>
 </main>
 
 <!-- Sala de espera -->
@@ -120,15 +131,26 @@
   <div class="stage" aria-hidden="true"><div class="rain"></div></div>
   <h2></h2><p class="prize"></p>
   <ol class="rank"></ol>
-  <footer class="go"><button class="big" id="again">Jugar otra vez</button><p id="waitAgain"></p><button class="plain" type="button" data-rank>Ver el ranking</button></footer>
+  <section id="gain" hidden></section>
+  <section id="praise" hidden></section>
+  <button class="plain" type="button" data-rank>Ver el ranking</button>
+  <footer class="go"><p id="waitAgain"></p><div><button class="big" id="again">Jugar otra vez</button><button class="pale" type="button" id="other" hidden>Otro rival</button></div></footer>
 </main>
 
-<dialog id="rank" aria-labelledby="rankT"><h3 id="rankT">Ranking de victorias</h3><p class="note" id="rankNote"></p><ol class="rank" id="rankList"></ol>
+<dialog id="rank" aria-labelledby="rankT"><h3 id="rankT">Ranking de victorias</h3><div class="seg" id="rankTabs" role="group" aria-label="Qué ranking"></div>
+  <p class="note" id="rankNote"></p><ol class="rank" id="rankList"></ol>
   <div class="acts"><button type="button" data-close>Cerrar</button></div></dialog>
+
+<dialog id="prof" aria-label="Perfil"><div id="profBox"></div><div class="acts"><button type="button" data-close>Cerrar</button></div></dialog>
+
+<dialog id="login" aria-labelledby="loginT"><h3 id="loginT">Entrar en mi perfil</h3><p class="note">Con el nombre y la clave que pusiste en tu otro móvil.</p>
+  <form id="loginF"><label>Nombre<input name="name" maxlength="16" autocomplete="username" required></label><label>Clave<input name="pass" type="password" maxlength="60" autocomplete="current-password" required></label>
+    <p class="err" role="alert"></p><button class="big">Entrar</button></form>
+  <div class="acts"><button type="button" data-close>Cancelar</button></div></dialog>
 
 <dialog id="menu"><h3>Menú</h3><div></div></dialog>
 <noscript>Este juego necesita JavaScript.</noscript>
 <script src="qrcode.js" defer></script>
-<script src="app.js?v=4" defer></script>
+<script src="app.js?v=5" defer></script>
 </body>
 </html>
