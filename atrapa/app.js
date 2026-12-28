@@ -82,11 +82,19 @@ const side = id => S.sides.find(x => x.id === id), myTurn = () => !!S.me.side &&
 const teamed = () => S.cfg.mode === 'teams';
 const who = x => x.team ? 'el ' + x.name.toLowerCase() : x.name, Who = x => x.team ? 'El ' + x.name.toLowerCase() : x.name, toWho = x => x.team ? 'al ' + x.name.toLowerCase() : 'a ' + x.name;
 function render() {
-  const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v); live(v === 'game');
+  const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v); live(v === 'game'); rWins();
   if (v === 'lobby') return rLobby(); if (v === 'end') return rEnd();
   const ph = S.phase === 'reveal' ? 'play' : S.phase; for (const p of ['rps', 'pick', 'play']) $('#' + p).hidden = p !== ph;
   setText($('#game .where'), S.phase === 'rps' ? '¿Quién pregunta?' : `Ronda ${S.round} de ${S.cfg.rounds}` + (S.level ? ` · ${LEVEL[S.level]}` : '') + (S.cat ? `\n${S.cat}` : ''));
   rScore(); ({ rps: rRps, pick: rPick, play: rPlay })[ph](); tick();
+}
+// Partidas ganadas en la sala: se mantienen de una partida a otra hasta que cada uno se sale.
+function rWins() {
+  const t = teamed() ? TEAMS.slice(0, S.cfg.teams).map((n, i) => [n[7].toUpperCase() + n.slice(8), S.teamWins[i]]) : S.players.map(p => [p.name, p.wins]), two = t.length === 2, sig = JSON.stringify(t);
+  if (!two) t.sort((a, b) => b[1] - a[1]);
+  const nm = x => h('span', { textContent: x[0] }), n = x => h('b', { textContent: x[1] });
+  $$('.wins').forEach(e => { e.hidden = S.players.length < 2; if (e.dataset.sig === sig) return; e.dataset.sig = sig;
+    e.replaceChildren(h('small', { textContent: 'Partidas' }), h('div', { className: two ? 'two' : '' }, ...(two ? [nm(t[0]), n(t[0]), '–', n(t[1]), nm(t[1])] : t.map(x => h('p', {}, nm(x), n(x)))))); });
 }
 // Marcador: el dinero de cada bando, siempre a la vista. No adelanta el resultado antes de abrir las trampillas.
 function rScore() {
@@ -121,12 +129,12 @@ async function busyHome(btn, f) {
 // Recupera el sitio que este móvil tenía en la sala. Devuelve false si ya no lo tiene.
 async function resume(r, t) { if ((await rpc('aum_state', { p_room: r, p_token: t })).gone) { store.set('token:' + r, null); return false; } room = r; begin(t); return true; }
 function enter(btn, fn, args) {
-  const name = user ? user.name : $('#name').value.trim(); if (!name) { toast('Escribe tu nombre'); return $('#name').focus(); }
-  if (!user) store.set('name', name);
+  const name = $('#name').value.trim(); if (!name) { toast('Escribe tu nombre'); return $('#name').focus(); }
+  store.set('name', name);
   return busyHome(btn, async () => {
     const old = seat(), mine = args.p_room && store.get('token:' + args.p_room);
     if (!mine || !await resume(args.p_room, mine)) {
-      const r = await rpc(fn, { ...args, p_name: name, p_user: user?.user ?? null }); if (r.error) return toast(r.error);
+      const r = await rpc(fn, { ...args, p_name: name }); if (r.error) return toast(r.error);
       room = r.room; store.set('token:' + room, r.token); begin(r.token);
     }
     if (old && old.room !== room) { store.set('token:' + old.room, null); rpc('aum_act', { p_room: old.room, p_token: old.token, p_action: 'leave', p_data: {} }).catch(() => { }); }   // no se queda ocupando sitio en la anterior
@@ -348,34 +356,17 @@ function rEnd() {
 }
 $('#again').onclick = () => act('lobby');
 
-// ---------- Cuenta y ranking ----------
-let user = null; try { user = JSON.parse(store.get('user')); } catch { }
-function setUser(u) { user = u; store.set('user', u && JSON.stringify(u)); rUser(); }
-function rUser() { $('#nameBox').hidden = !!user; $('#asUser').hidden = !user; setText($('#asUser b'), user?.name ?? ''); setText($('#acctBtn'), user ? 'Mi cuenta' : 'Registrarme'); $('#rankJoin').hidden = !!user; $('#acctForm').hidden = !!user; $('#acctMe').hidden = !user; setText($('#acct h3'), user?.name ?? 'Tu cuenta'); }
+// ---------- Ranking ----------
 const many = (n, a, b) => `${group(n)} ${n === 1 ? a : b}`;
-async function loadRank() { const r = await rpc('aum_rank', { p_user: user?.user ?? null }); if (user && !r.me) setUser(null); return r; }
 async function openRank() {
-  const box = $('#rankList'), note = $('#rankNote'); $('#acct').close(); box.replaceChildren(); setText(note, 'Cargando…'); if (!$('#rank').open) $('#rank').showModal();
+  const box = $('#rankList'), note = $('#rankNote'); box.replaceChildren(); setText(note, 'Cargando…'); if (!$('#rank').open) $('#rank').showModal();
   try {
-    const r = await loadRank(), row = x => h('li', { className: (x.me ? 'me ' : '') + (x.wins ? '' : 'zero') }, h('span', { textContent: x.pos }), h('span', { textContent: x.name }, h('small', { textContent: many(x.games, 'partida', 'partidas') })), h('b', { textContent: many(x.wins, 'victoria', 'victorias') }));
-    setText(note, r.total ? many(r.total, 'usuario registrado', 'usuarios registrados') : 'Aún no se ha registrado nadie. ¡Sé el primero!');
-    box.replaceChildren(...r.top.map(row), ...(r.me && !r.top.some(x => x.me) ? [row(r.me)] : []));
+    const r = await rpc('aum_rank', { p_name: S?.me.name ?? store.get('name') });
+    setText(note, r.total ? 'Cuenta el nombre con el que juegas: usa siempre el mismo.' : 'Todavía no ha ganado nadie. ¡Sé el primero!');
+    box.replaceChildren(...r.top.map(x => h('li', { className: x.me ? 'me' : '' }, h('span', { textContent: x.pos }), h('span', { textContent: x.name }, h('small', { textContent: many(x.games, 'partida', 'partidas') })), h('b', { textContent: many(x.wins, 'victoria', 'victorias') }))));
   } catch { setText(note, 'No se ha podido cargar. Prueba otra vez.'); }
 }
-async function openAcct() {
-  $('#rank').close(); setText($('#acctErr'), ''); $('#uName').value = store.get('name') || ''; $('#uPass').value = ''; setText($('#acctMe p'), ''); $('#acct').showModal(); if (!user) return;
-  try { const { me } = await loadRank(); if (me) setText($('#acctMe p'), me.games ? `Vas en el puesto ${me.pos}, con ${many(me.wins, 'victoria', 'victorias')} en ${many(me.games, 'partida', 'partidas')}.` : 'Todavía no has terminado ninguna partida.'); } catch { }
-}
-$('#acctForm').onsubmit = async e => {
-  e.preventDefault(); const err = $('#acctErr'), bs = $$('#acctForm button'); setText(err, ''); bs.forEach(b => b.disabled = true);
-  try { const r = await rpc(e.submitter?.value === 'login' ? 'aum_login' : 'aum_register', { p_name: $('#uName').value, p_pass: $('#uPass').value, p_player: token });
-    if (r.error) setText(err, r.error); else { setUser(r); $('#uPass').value = ''; $('#acct').close(); toast(`¡Hola, ${r.name}! Tus victorias ya cuentan`); } }
-  catch { setText(err, 'No hay conexión con el servidor. Prueba otra vez.'); }
-  bs.forEach(b => b.disabled = false);
-};
-$('#logout').onclick = () => { setUser(null); $('#acct').close(); };
-$$('[data-rank]').forEach(b => b.onclick = openRank); $$('[data-acct]').forEach(b => b.onclick = openAcct); $$('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
-rUser();
+$$('[data-rank]').forEach(b => b.onclick = openRank); $$('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 
 // ---------- Reloj ----------
 let lastSec;
@@ -394,7 +385,7 @@ setInterval(tick, 200);
 // ---------- Menú ----------
 $$('[data-menu]').forEach(b => b.onclick = () => {
   const go = (t, f, c = '') => h('button', { type: 'button', textContent: t, className: c, onclick: () => { $('#menu').close(); f(); } }), a = S.me.admin, inGame = S.phase !== 'lobby';
-  $('#menu div').replaceChildren(...[go(muted ? 'Activar el sonido' : 'Quitar el sonido', () => { muted = !muted; store.set('mute', muted ? '1' : null); }), inGame ? go('Compartir enlace', () => $('#share').click()) : null, go('Ranking', openRank), go(user ? 'Mi cuenta' : 'Registrarme', openAcct),
+  $('#menu div').replaceChildren(...[go(muted ? 'Activar el sonido' : 'Quitar el sonido', () => { muted = !muted; store.set('mute', muted ? '1' : null); }), inGame ? go('Compartir enlace', () => $('#share').click()) : null, go('Ranking', openRank),
     a && ['rps', 'pick', 'play'].includes(S.phase) && !S.rpsShow ? go('Acabar ya el tiempo', () => act('close')) : null, a && inGame ? go('Terminar la partida', () => act('lobby'), 'danger') : null,
     go('Salir de la sala', () => act('leave'), 'danger'), go('Volver al juego', () => { })].filter(Boolean));
   $('#menu').showModal();

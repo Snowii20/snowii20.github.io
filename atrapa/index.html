@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;800&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div id="net" role="status" hidden>Sin conexión. Reintentando…</div>
@@ -21,14 +21,13 @@
 
 <!-- Entrada -->
 <main id="home" class="view">
-  <header class="top"><button type="button" id="acctBtn" data-acct></button><button type="button" data-rank>Ranking</button></header>
+  <header class="top"><button type="button" data-rank>Ranking</button></header>
   <div class="stage" aria-hidden="true"><div class="rain"></div><div class="hatch"><i></i><i></i></div></div>
   <form id="join" autocomplete="off" novalidate>
     <h1>Atrapa un millón</h1>
     <p class="lead">Por turnos, reparte tu dinero en las trampillas. Las falsas se abren y se lo tragan.</p>
     <div id="nameBox"><label for="name">Tu nombre</label>
       <input id="name" maxlength="16" enterkeyhint="done" autocapitalize="words"></div>
-    <p id="asUser" hidden>Juegas como <b></b></p>
     <div id="invited" hidden>
       <button type="button" class="big" id="enter"></button>
       <div class="or">o juega en otra sala</div>
@@ -47,6 +46,7 @@
 <!-- Sala de espera -->
 <main id="lobby" class="view" hidden>
   <header class="bar"><h2 id="lobbyTitle"></h2><button class="icon" data-menu aria-label="Menú"></button></header>
+  <div class="wins" role="group" aria-label="Partidas ganadas en esta sala" hidden></div>
   <div class="cols">
     <section>
       <h3 id="count"></h3>
@@ -87,6 +87,7 @@
 <!-- Partida: marcador siempre visible y, debajo, la fase en la que estamos -->
 <main id="game" class="view" hidden>
   <header class="bar"><span class="where"></span><b id="clock" role="timer"></b><button class="icon" data-menu aria-label="Menú"></button></header>
+  <div class="wins" role="group" aria-label="Partidas ganadas en esta sala" hidden></div>
   <ul id="score" aria-label="Dinero de cada uno"></ul>
   <div class="time"><i></i></div>
 
@@ -115,6 +116,7 @@
 <!-- Final -->
 <main id="end" class="view" hidden>
   <header class="bar"><span class="where">Final</span><button class="icon" data-menu aria-label="Menú"></button></header>
+  <div class="wins" role="group" aria-label="Partidas ganadas en esta sala" hidden></div>
   <div class="stage" aria-hidden="true"><div class="rain"></div></div>
   <h2></h2><p class="prize"></p>
   <ol class="rank"></ol>
@@ -122,25 +124,11 @@
 </main>
 
 <dialog id="rank" aria-labelledby="rankT"><h3 id="rankT">Ranking de victorias</h3><p class="note" id="rankNote"></p><ol class="rank" id="rankList"></ol>
-  <div class="acts"><button type="button" class="big" id="rankJoin" data-acct>Registrarme para salir aquí</button><button type="button" data-close>Cerrar</button></div></dialog>
-
-<dialog id="acct" aria-labelledby="acctT"><h3 id="acctT"></h3>
-  <form id="acctForm" novalidate>
-    <p class="note">Con cuenta, tus victorias cuentan para el ranking. Tu nombre lo verá cualquiera que entre en la web.</p>
-    <div><label for="uName">Nombre</label><input id="uName" maxlength="16" autocomplete="username" autocapitalize="words"></div>
-    <div><label for="uPass">Clave</label><input id="uPass" type="password" maxlength="60" autocomplete="current-password"></div>
-    <p class="note">Mínimo 4 caracteres. No uses una clave importante y apúntala: no hay correo para recuperarla.</p>
-    <p id="acctErr" role="alert"></p>
-    <button class="big" value="register">Registrarme</button>
-    <button value="login">Ya tengo cuenta: entrar</button>
-    <button type="button" class="plain" data-close>Cancelar</button>
-  </form>
-  <div id="acctMe" class="acts" hidden><p></p><button type="button" data-rank>Ver el ranking</button><button type="button" class="danger" id="logout">Cerrar sesión</button><button type="button" data-close>Cerrar</button></div>
-</dialog>
+  <div class="acts"><button type="button" data-close>Cerrar</button></div></dialog>
 
 <dialog id="menu"><h3>Menú</h3><div></div></dialog>
 <noscript>Este juego necesita JavaScript.</noscript>
 <script src="qrcode.js" defer></script>
-<script src="app.js?v=3" defer></script>
+<script src="app.js?v=4" defer></script>
 </body>
 </html>
