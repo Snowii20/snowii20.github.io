@@ -313,10 +313,9 @@ function rLobby() {
   setText($('#formatNote'), cfg.format === 'tv' ? (cfg.rounds === 1 ? 'Una sola pregunta con 4 trampillas.' : `${a} con 4 trampillas, ${b ? b + ' con 3 y ' : ''}la última con 2.`) : cfg.format === 'mix' ? 'Cada ronda tiene 2, 3 o 4 trampillas al azar.' : cfg.format === '2' ? 'Todo a una sola respuesta, sin red.' : '');
   setText($('#levelNote'), (cfg.level ?? 'sube') === 'sube' ? 'Empieza con fáciles y acaba con muy difíciles.' : ''); setText($('#rounds'), String(cfg.rounds));
   for (const k in JOKERS) $('#j-' + k).checked = cfg.jokers.includes(k); $('#voteCfg').checked = cfg.vote;
-  const cats = S.cats || [], box = $('#cats'); if (box.childElementCount !== cats.length) box.replaceChildren(...cats.map(c => h('button', { type: 'button', textContent: c, onclick: () => {
-    let on = S.cfg.cats.length ? S.cfg.cats : S.cats; on = on.includes(c) ? on.filter(x => x !== c) : [...on, c];
-    if (!on.length) return toast('Deja al menos un tema'); setCfg({ cats: on.length === S.cats.length ? [] : on }); } })));
-  [...box.children].forEach(e => e.ariaPressed = String(!cfg.cats.length || cfg.cats.includes(e.textContent)));
+  const cats = ['Todos', ...S.cats || []], box = $('#cats'); if (box.childElementCount !== cats.length) box.replaceChildren(...cats.map((c, i) => h('button', { type: 'button', textContent: c, onclick: () => {
+    const now = S.cfg.cats, on = !i ? [] : now.includes(c) ? now.filter(x => x !== c) : [...now, c]; setCfg({ cats: on.length === S.cats.length ? [] : on }); } })));
+  [...box.children].forEach((e, i) => e.ariaPressed = String(i ? cfg.cats.includes(e.textContent) : !cfg.cats.length)); setText($('#catsNote'), !me.admin ? '' : cfg.cats.length ? 'Toca más temas para sumarlos.' : 'Toca un tema para jugar solo con ese.');
   $('#start').hidden = !me.admin; setText($('#waitAdmin'), me.admin ? '' : `Esperando a que ${admin?.name ?? 'el administrador'} empiece la partida`);
 }
 
