@@ -42,6 +42,7 @@ small,.note,.fine{font-size:14px;color:var(--soft)}
 
 /* Entrada */
 #home{display:flex;flex-direction:column;padding-inline:0;max-width:none}
+#rules{border-top:1px solid var(--line);margin-top:6px}#rules li{color:var(--soft)}#rules b{color:var(--paper)}#rules[open]{padding-bottom:10px}
 #home .stage{flex:1;min-height:110px;background:radial-gradient(90% 80% at 50% 0,#1b5a5d,var(--bg) 75%)}
 #home{position:relative}
 .top{position:absolute;z-index:3;inset:calc(10px + env(safe-area-inset-top)) 16px auto;display:flex;justify-content:space-between}

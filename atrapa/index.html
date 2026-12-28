@@ -3,17 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Atrapa un millón</title>
-<meta name="description" content="Juega online contra otra persona o con tus amigos: reparte tu dinero en las trampillas y deja siempre una vacía. Gratis y sin registro.">
-<meta property="og:title" content="Atrapa un millón">
-<meta property="og:description" content="Pon tu nombre, busca rival y defiende tus 500.000 €.">
-<meta name="robots" content="noindex">
+<title>Todo o Trampa: juego online tipo Atrapa un millón, gratis</title>
+<meta name="description" content="Concurso de preguntas online al estilo de Atrapa un millón: reparte tus 500.000 € en las trampillas y deja siempre una vacía. Contra otra persona o con amigos, gratis y sin registro.">
+<link rel="canonical" href="https://snowii20.github.io/atrapa/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="es_ES">
+<meta property="og:site_name" content="Todo o Trampa">
+<meta property="og:title" content="Todo o Trampa: ¿te atreves con 500.000 €?">
+<meta property="og:description" content="Pon tu nombre, busca rival y reparte tu dinero en las trampillas. Gratis y sin registro.">
+<meta property="og:url" content="https://snowii20.github.io/atrapa/">
+<meta property="og:image" content="https://snowii20.github.io/atrapa/compartir.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":["VideoGame","WebApplication"],"name":"Todo o Trampa","url":"https://snowii20.github.io/atrapa/","description":"Concurso de preguntas online al estilo de Atrapa un millón: reparte tus 500.000 € en las trampillas y deja siempre una vacía. Contra otra persona o con amigos, gratis y sin registro.","image":"https://snowii20.github.io/atrapa/compartir.png","inLanguage":"es","genre":"Preguntas y respuestas","applicationCategory":"GameApplication","operatingSystem":"Web","playMode":["MultiPlayer","CoOp"],"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}</script>
 <meta name="theme-color" content="#0b2f33">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;800&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div id="net" role="status" hidden>Sin conexión. Reintentando…</div>
@@ -24,8 +33,8 @@
   <header class="top"><p id="on" role="status" hidden><i></i><span></span></p><button type="button" data-rank>Ranking</button></header>
   <div class="stage" aria-hidden="true"><div class="rain"></div><div class="hatch"><i></i><i></i></div></div>
   <form id="join" autocomplete="off" novalidate>
-    <h1>Atrapa un millón</h1>
-    <p class="lead">Por turnos, reparte tu dinero en las trampillas. Las falsas se abren y se lo tragan.</p>
+    <h1>Todo o Trampa</h1>
+    <p class="lead">Preguntas al estilo de «Atrapa un millón»: reparte tu dinero en las trampillas. Las falsas se abren y se lo tragan.</p>
     <div id="nameBox"><div class="nameRow"><label for="name">Tu nombre</label><button type="button" class="plain" id="haveOne">Ya tengo perfil</button></div>
       <input id="name" maxlength="16" enterkeyhint="done" autocapitalize="words">
       <div id="taken" role="alert" hidden><p></p><button type="button" id="useAlt"></button><button type="button" id="isMe">Soy yo: entrar con mi clave</button></div></div>
@@ -42,7 +51,16 @@
       <div class="codeRow"><input id="code" inputmode="numeric" maxlength="4" enterkeyhint="go" placeholder="Código" aria-label="Código de la sala, 4 cifras"><button id="joinBtn">Unirme</button></div>
       <button type="button" class="plain" id="back" hidden></button>
     </div>
-    <p class="fine">Juego gratuito hecho por aficionados, sin relación con el programa de televisión. El dinero es de mentira. Guardamos tu nombre y tus partidas; puedes borrarlos desde tu perfil.</p>
+    <details class="rules" id="rules"><summary>Cómo se juega</summary><ol>
+      <li>Juegas contra otra persona, con amigos o por equipos.</li>
+      <li>Todos empiezan con el mismo dinero, en fajos.</li>
+      <li>Se echa a piedra, papel o tijera. Quien gana pregunta, así que la primera pregunta es para el otro. Luego se va por turnos.</li>
+      <li>En tu turno colocas <b>todo</b> tu dinero sobre las respuestas. Puedes repartirlo.</li>
+      <li>Siempre tiene que quedar <b>una trampilla vacía</b>.</li>
+      <li>Tienes unos segundos para leer y después corre el reloj. Lo que no coloques a tiempo se pierde.</li>
+      <li>Se abren las falsas. Sigues con lo que tenías en la correcta.</li>
+      <li>Si te quedas a cero, estás fuera. Cuando solo queda uno con dinero, gana. Si no, gana quien conserve más al final.</li></ol></details>
+    <p class="fine">Juego gratuito hecho por aficionados, sin relación con el programa de televisión «Atrapa un millón». El dinero es de mentira. Guardamos tu nombre y tus partidas; puedes borrarlos desde tu perfil.</p>
   </form>
 </main>
 
@@ -82,14 +100,6 @@
         <div class="opt"><label class="sw"><span><b>Elegir tema</b><small>Quien juega elige entre dos antes de cada pregunta</small></span><input type="checkbox" id="voteCfg"></label></div>
         <div class="opt"><span class="lab">Temas</span><div id="cats" class="chips"></div></div>
       </fieldset>
-      <details class="rules"><summary>Cómo se juega</summary><ol>
-        <li>Todos empiezan con el mismo dinero, en fajos.</li>
-        <li>Se echa a piedra, papel o tijera. Quien gana pregunta, así que la primera pregunta es para el otro. Luego se va por turnos.</li>
-        <li>En tu turno colocas <b>todo</b> tu dinero sobre las respuestas. Puedes repartirlo.</li>
-        <li>Siempre tiene que quedar <b>una trampilla vacía</b>.</li>
-        <li>Tienes unos segundos para leer y después corre el reloj. Lo que no coloques a tiempo se pierde.</li>
-        <li>Se abren las falsas. Sigues con lo que tenías en la correcta.</li>
-        <li>Si te quedas a cero, estás fuera. Cuando solo queda uno con dinero, gana. Si no, gana quien conserve más al final.</li></ol></details>
     </section>
   </div>
   <footer class="go"><button class="big" id="start">Empezar la partida</button><p id="waitAdmin"></p></footer>
@@ -151,6 +161,6 @@
 <dialog id="menu"><h3>Menú</h3><div></div></dialog>
 <noscript>Este juego necesita JavaScript.</noscript>
 <script src="qrcode.js" defer></script>
-<script src="app.js?v=5" defer></script>
+<script src="app.js?v=6" defer></script>
 </body>
 </html>
