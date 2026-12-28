@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;800&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <div id="net" role="status" hidden>Sin conexión. Reintentando…</div>
@@ -30,14 +30,15 @@
       <input id="name" maxlength="16" enterkeyhint="done" autocapitalize="words"></div>
     <p id="asUser" hidden>Juegas como <b></b></p>
     <div id="invited" hidden>
-      <button class="big" id="enter"></button>
-      <button type="button" class="plain" id="other">Crear otra sala o usar un código</button>
+      <button type="button" class="big" id="enter"></button>
+      <div class="or">o juega en otra sala</div>
     </div>
     <div id="choose">
       <button type="button" class="big" id="create">Crear sala</button>
       <p class="note">Serás el administrador y te daremos un código para los demás.</p>
       <div class="or">o únete a una sala</div>
       <div class="codeRow"><input id="code" inputmode="numeric" maxlength="4" enterkeyhint="go" placeholder="Código" aria-label="Código de la sala, 4 cifras"><button id="joinBtn">Unirme</button></div>
+      <button type="button" class="plain" id="back" hidden></button>
     </div>
     <p class="fine">Juego casero entre amigos, sin relación con el programa de televisión. El dinero es de mentira.</p>
   </form>
@@ -140,6 +141,6 @@
 <dialog id="menu"><h3>Menú</h3><div></div></dialog>
 <noscript>Este juego necesita JavaScript.</noscript>
 <script src="qrcode.js" defer></script>
-<script src="app.js?v=2" defer></script>
+<script src="app.js?v=3" defer></script>
 </body>
 </html>
