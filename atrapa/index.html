@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;800&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div id="net" role="status" hidden>Sin conexión. Reintentando…</div>
@@ -21,19 +21,24 @@
 
 <!-- Entrada -->
 <main id="home" class="view">
+  <header class="top"><button type="button" id="acctBtn" data-acct></button><button type="button" data-rank>Ranking</button></header>
   <div class="stage" aria-hidden="true"><div class="rain"></div><div class="hatch"><i></i><i></i></div></div>
-  <form id="join" autocomplete="off">
+  <form id="join" autocomplete="off" novalidate>
     <h1>Atrapa un millón</h1>
     <p class="lead">Por turnos, reparte tu dinero en las trampillas. Las falsas se abren y se lo tragan.</p>
-    <label for="name">Tu nombre</label>
-    <input id="name" maxlength="16" enterkeyhint="go" autocapitalize="words" required>
-    <button class="big" id="enter">Entrar</button>
-    <p class="note" id="roomNote"></p>
-    <details id="roomBox"><summary>Entrar en otra sala</summary>
-      <label for="room">Nombre de la sala</label>
-      <input id="room" maxlength="20" autocapitalize="none" spellcheck="false" placeholder="principal">
-      <p class="note">Quien abre una sala nueva es su administrador.</p>
-    </details>
+    <div id="nameBox"><label for="name">Tu nombre</label>
+      <input id="name" maxlength="16" enterkeyhint="done" autocapitalize="words"></div>
+    <p id="asUser" hidden>Juegas como <b></b></p>
+    <div id="invited" hidden>
+      <button class="big" id="enter"></button>
+      <button type="button" class="plain" id="other">Crear otra sala o usar un código</button>
+    </div>
+    <div id="choose">
+      <button type="button" class="big" id="create">Crear sala</button>
+      <p class="note">Serás el administrador y te daremos un código para los demás.</p>
+      <div class="or">o únete a una sala</div>
+      <div class="codeRow"><input id="code" inputmode="numeric" maxlength="4" enterkeyhint="go" placeholder="Código" aria-label="Código de la sala, 4 cifras"><button id="joinBtn">Unirme</button></div>
+    </div>
     <p class="fine">Juego casero entre amigos, sin relación con el programa de televisión. El dinero es de mentira.</p>
   </form>
 </main>
@@ -47,7 +52,7 @@
       <ul id="people"></ul>
       <div class="invite">
         <div id="qr" role="img" aria-label="Código QR para entrar en la sala"></div>
-        <div><p>Que escaneen el código o pásales el enlace.</p><button id="share">Compartir enlace</button></div>
+        <div><p id="codeBox">Código <b></b></p><p>Que lo escriban en la web, escaneen el QR o abran el enlace.</p><button id="share">Compartir enlace</button></div>
       </div>
     </section>
     <section id="settings">
@@ -57,6 +62,7 @@
           <div class="seg" data-key="teams" role="group" aria-label="Número de equipos"></div></div>
         <div class="opt"><span class="lab" id="l-money">Dinero de cada uno</span><div class="seg" data-key="money" role="group" aria-labelledby="l-money"></div>
           <label class="other" hidden>Cantidad en euros <input id="moneyIn" inputmode="numeric" maxlength="10"></label></div>
+        <div class="opt"><span class="lab" id="l-level">Dificultad</span><div class="seg" data-key="level" role="group" aria-labelledby="l-level"></div><p class="note" id="levelNote"></p></div>
         <div class="opt"><span class="lab" id="l-format">Trampillas por pregunta</span><div class="seg" data-key="format" role="group" aria-labelledby="l-format"></div><p class="note" id="formatNote"></p></div>
         <div class="opt row"><span class="lab" id="l-rounds"></span><div class="step"><button type="button" data-step="-1" aria-label="Una pregunta menos">−</button><output id="rounds"></output><button type="button" data-step="1" aria-label="Una pregunta más">+</button></div></div>
         <div class="opt"><span class="lab" id="l-secs">Segundos para responder</span><div class="seg" data-key="secs" role="group" aria-labelledby="l-secs"></div></div>
@@ -66,12 +72,12 @@
       </fieldset>
       <details class="rules"><summary>Cómo se juega</summary><ol>
         <li>Todos empiezan con el mismo dinero, en fajos.</li>
-        <li>Se echa a piedra, papel o tijera quién empieza. Luego se juega por turnos, cada uno con su pregunta.</li>
+        <li>Se echa a piedra, papel o tijera. Quien gana pregunta, así que la primera pregunta es para el otro. Luego se va por turnos.</li>
         <li>En tu turno colocas <b>todo</b> tu dinero sobre las respuestas. Puedes repartirlo.</li>
         <li>Siempre tiene que quedar <b>una trampilla vacía</b>.</li>
         <li>Tienes unos segundos para leer y después corre el reloj. Lo que no coloques a tiempo se pierde.</li>
         <li>Se abren las falsas. Sigues con lo que tenías en la correcta.</li>
-        <li>Si te quedas a cero, estás fuera. Gana quien conserve más dinero.</li></ol></details>
+        <li>Si te quedas a cero, estás fuera. Cuando solo queda uno con dinero, gana. Si no, gana quien conserve más al final.</li></ol></details>
     </section>
   </div>
   <footer class="go"><button class="big" id="start">Empezar la partida</button><p id="waitAdmin"></p></footer>
@@ -111,12 +117,29 @@
   <div class="stage" aria-hidden="true"><div class="rain"></div></div>
   <h2></h2><p class="prize"></p>
   <ol class="rank"></ol>
-  <footer class="go"><button class="big" id="again">Jugar otra vez</button><p id="waitAgain"></p></footer>
+  <footer class="go"><button class="big" id="again">Jugar otra vez</button><p id="waitAgain"></p><button class="plain" type="button" data-rank>Ver el ranking</button></footer>
 </main>
+
+<dialog id="rank" aria-labelledby="rankT"><h3 id="rankT">Ranking de victorias</h3><p class="note" id="rankNote"></p><ol class="rank" id="rankList"></ol>
+  <div class="acts"><button type="button" class="big" id="rankJoin" data-acct>Registrarme para salir aquí</button><button type="button" data-close>Cerrar</button></div></dialog>
+
+<dialog id="acct" aria-labelledby="acctT"><h3 id="acctT"></h3>
+  <form id="acctForm" novalidate>
+    <p class="note">Con cuenta, tus victorias cuentan para el ranking. Tu nombre lo verá cualquiera que entre en la web.</p>
+    <div><label for="uName">Nombre</label><input id="uName" maxlength="16" autocomplete="username" autocapitalize="words"></div>
+    <div><label for="uPass">Clave</label><input id="uPass" type="password" maxlength="60" autocomplete="current-password"></div>
+    <p class="note">Mínimo 4 caracteres. No uses una clave importante y apúntala: no hay correo para recuperarla.</p>
+    <p id="acctErr" role="alert"></p>
+    <button class="big" value="register">Registrarme</button>
+    <button value="login">Ya tengo cuenta: entrar</button>
+    <button type="button" class="plain" data-close>Cancelar</button>
+  </form>
+  <div id="acctMe" class="acts" hidden><p></p><button type="button" data-rank>Ver el ranking</button><button type="button" class="danger" id="logout">Cerrar sesión</button><button type="button" data-close>Cerrar</button></div>
+</dialog>
 
 <dialog id="menu"><h3>Menú</h3><div></div></dialog>
 <noscript>Este juego necesita JavaScript.</noscript>
 <script src="qrcode.js" defer></script>
-<script src="app.js" defer></script>
+<script src="app.js?v=2" defer></script>
 </body>
 </html>
