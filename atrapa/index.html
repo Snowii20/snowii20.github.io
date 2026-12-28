@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atrapa un millón</title>
+<meta name="description" content="Entra desde el móvil, reparte tu dinero en las trampillas y deja siempre una vacía. Juego casero para jugar con amigos.">
+<meta property="og:title" content="Atrapa un millón">
+<meta property="og:description" content="Entra, pon tu nombre y defiende tus 500.000 €.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b2f33">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;800&family=Sofia+Sans+Extra+Condensed:wght@700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="net" role="status" hidden>Sin conexión. Reintentando…</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- Entrada -->
+<main id="home" class="view">
+  <div class="stage" aria-hidden="true"><div class="rain"></div><div class="hatch"><i></i><i></i></div></div>
+  <form id="join" autocomplete="off">
+    <h1>Atrapa un millón</h1>
+    <p class="lead">Por turnos, reparte tu dinero en las trampillas. Las falsas se abren y se lo tragan.</p>
+    <label for="name">Tu nombre</label>
+    <input id="name" maxlength="16" enterkeyhint="go" autocapitalize="words" required>
+    <button class="big" id="enter">Entrar</button>
+    <p class="note" id="roomNote"></p>
+    <details id="roomBox"><summary>Entrar en otra sala</summary>
+      <label for="room">Nombre de la sala</label>
+      <input id="room" maxlength="20" autocapitalize="none" spellcheck="false" placeholder="principal">
+      <p class="note">Quien abre una sala nueva es su administrador.</p>
+    </details>
+    <p class="fine">Juego casero entre amigos, sin relación con el programa de televisión. El dinero es de mentira.</p>
+  </form>
+</main>
+
+<!-- Sala de espera -->
+<main id="lobby" class="view" hidden>
+  <header class="bar"><h2 id="lobbyTitle"></h2><button class="icon" data-menu aria-label="Menú"></button></header>
+  <div class="cols">
+    <section>
+      <h3 id="count"></h3>
+      <ul id="people"></ul>
+      <div class="invite">
+        <div id="qr" role="img" aria-label="Código QR para entrar en la sala"></div>
+        <div><p>Que escaneen el código o pásales el enlace.</p><button id="share">Compartir enlace</button></div>
+      </div>
+    </section>
+    <section id="settings">
+      <h3 id="setTitle">La partida</h3>
+      <fieldset id="fs">
+        <div class="opt"><span class="lab" id="l-mode">Cómo jugáis</span><div class="seg" data-key="mode" role="group" aria-labelledby="l-mode"></div>
+          <div class="seg" data-key="teams" role="group" aria-label="Número de equipos"></div></div>
+        <div class="opt"><span class="lab" id="l-money">Dinero de cada uno</span><div class="seg" data-key="money" role="group" aria-labelledby="l-money"></div>
+          <label class="other" hidden>Cantidad en euros <input id="moneyIn" inputmode="numeric" maxlength="10"></label></div>
+        <div class="opt"><span class="lab" id="l-format">Trampillas por pregunta</span><div class="seg" data-key="format" role="group" aria-labelledby="l-format"></div><p class="note" id="formatNote"></p></div>
+        <div class="opt row"><span class="lab" id="l-rounds"></span><div class="step"><button type="button" data-step="-1" aria-label="Una pregunta menos">−</button><output id="rounds"></output><button type="button" data-step="1" aria-label="Una pregunta más">+</button></div></div>
+        <div class="opt"><span class="lab" id="l-secs">Segundos para responder</span><div class="seg" data-key="secs" role="group" aria-labelledby="l-secs"></div></div>
+        <div class="opt"><span class="lab">Comodines, uno de cada por partida</span><div id="jokerCfg"></div></div>
+        <div class="opt"><label class="sw"><span><b>Elegir tema</b><small>Quien juega elige entre dos antes de cada pregunta</small></span><input type="checkbox" id="voteCfg"></label></div>
+        <div class="opt"><span class="lab">Temas</span><div id="cats" class="chips"></div></div>
+      </fieldset>
+      <details class="rules"><summary>Cómo se juega</summary><ol>
+        <li>Todos empiezan con el mismo dinero, en fajos.</li>
+        <li>Se echa a piedra, papel o tijera quién empieza. Luego se juega por turnos, cada uno con su pregunta.</li>
+        <li>En tu turno colocas <b>todo</b> tu dinero sobre las respuestas. Puedes repartirlo.</li>
+        <li>Siempre tiene que quedar <b>una trampilla vacía</b>.</li>
+        <li>Tienes unos segundos para leer y después corre el reloj. Lo que no coloques a tiempo se pierde.</li>
+        <li>Se abren las falsas. Sigues con lo que tenías en la correcta.</li>
+        <li>Si te quedas a cero, estás fuera. Gana quien conserve más dinero.</li></ol></details>
+    </section>
+  </div>
+  <footer class="go"><button class="big" id="start">Empezar la partida</button><p id="waitAdmin"></p></footer>
+</main>
+
+<!-- Partida: marcador siempre visible y, debajo, la fase en la que estamos -->
+<main id="game" class="view" hidden>
+  <header class="bar"><span class="where"></span><b id="clock" role="timer"></b><button class="icon" data-menu aria-label="Menú"></button></header>
+  <ul id="score" aria-label="Dinero de cada uno"></ul>
+  <div class="time"><i></i></div>
+
+  <section id="rps" class="phase" hidden>
+    <h2></h2><p class="sub"></p>
+    <div id="throws"></div>
+    <ul id="duel"></ul>
+  </section>
+
+  <section id="pick" class="phase" hidden><h2></h2><div id="pickBtns"></div></section>
+
+  <section id="play" class="phase" hidden>
+    <h2 id="q"></h2>
+    <div id="traps"></div>
+    <div id="dock">
+      <div class="hand"><div><small>En la mano</small><b id="handAmt"></b></div>
+        <div class="seg" id="by" role="group" aria-label="Fajos por toque"></div></div>
+      <div id="jokers"></div>
+      <button class="big" id="lock">Confirmar</button>
+    </div>
+    <div id="wait" role="status" hidden><b></b><p></p></div>
+    <div id="result" hidden><h3></h3><p></p><button class="big" id="next"></button><small></small></div>
+  </section>
+</main>
+
+<!-- Final -->
+<main id="end" class="view" hidden>
+  <header class="bar"><span class="where">Final</span><button class="icon" data-menu aria-label="Menú"></button></header>
+  <div class="stage" aria-hidden="true"><div class="rain"></div></div>
+  <h2></h2><p class="prize"></p>
+  <ol class="rank"></ol>
+  <footer class="go"><button class="big" id="again">Jugar otra vez</button><p id="waitAgain"></p></footer>
+</main>
+
+<dialog id="menu"><h3>Menú</h3><div></div></dialog>
+<noscript>Este juego necesita JavaScript.</noscript>
+<script src="qrcode.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
