@@ -1,0 +1,345 @@
+'use strict';
+const API = 'https://vviztmjacvdhqxehsqgx.supabase.co', KEY = 'sb_publishable_8IVVDZkd0KqrbUdA-_16KA_czdSGKGA'; // clave pública, pensada para ir en la web
+
+// ---------- Utilidades ----------
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+const group = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.');
+const eur = n => group(n) + ' €';
+const sum = a => a.reduce((x, y) => x + y, 0);
+const store = { get(k) { try { return localStorage.getItem('aum:' + k); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem('aum:' + k) : localStorage.setItem('aum:' + k, v); } catch { } } };
+const cleanRoom = s => (s || '').normalize('NFD').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '').slice(0, 20) || 'principal';
+const setText = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+let toastT;
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2600); }
+const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a.at(-1);
+
+// ---------- Sonido ----------
+let ac, muted = store.get('mute') === '1';
+addEventListener('pointerdown', () => { try { ac ??= new AudioContext(); if (ac.state === 'suspended') ac.resume(); } catch { } });
+function tone(f, d = .1, type = 'sine', v = .15, at = 0, to) {
+  if (!ac || muted) return;
+  const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
+}
+const snd = {
+  add: () => tone(520, .06, 'triangle'), take: () => tone(300, .06, 'triangle'), no: () => tone(140, .18, 'square', .06),
+  tick: () => tone(900, .04, 'square', .05), open: () => { tone(210, .5, 'sawtooth', .14, 0, 38); tone(75, .35, 'sine', .4, .08, 40); },
+  turn: () => [392, 587, 784].forEach((f, i) => tone(f, .16, 'square', .07, i * .11)),
+  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .28, 'triangle', .18, i * .1)), lose: () => [330, 262, 196].forEach((f, i) => tone(f, .32, 'triangle', .16, i * .16)),
+};
+const buzz = p => { if (!muted && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(p); };
+
+// ---------- Servidor ----------
+let room = cleanRoom(new URLSearchParams(location.search).get('sala')), token = null, S = null, skew = 0, fails = 0, seq = 0, applied = 0, acting = 0, lastAct = 0;
+const now = () => Date.now() + skew;
+async function rpc(fn, args) {
+  const r = await fetch(`${API}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(9000) });
+  if (!r.ok) throw Error('HTTP ' + r.status);
+  return r.json();
+}
+async function call(fn, args, before) {
+  const isAct = fn === 'aum_act', n = ++seq, t0 = Date.now(), tk = token;
+  if (isAct) { acting++; lastAct = n; }
+  let r; try { r = await rpc(fn, args); } finally { if (isAct) acting--; }
+  const t1 = Date.now();
+  if (tk !== token) return r;                   // respuesta de una sala de la que ya hemos salido
+  fails = 0; $('#net').hidden = true;
+  if (r.gone) { leaveLocal('Ya no estás en la sala.'); return r; }
+  if (r.now && n > applied && (isAct || (!acting && n > lastAct))) {
+    applied = n; before?.();
+    const s = r.now - (t0 + t1) / 2; skew = skew && Math.abs(s - skew) < 1500 ? skew + (s - skew) * .2 : s;
+    S = r; if (S.phase === 'lobby') Object.assign(S.cfg, cfgFly, cfgWait); render();
+  }
+  return r;
+}
+async function act(action, data = {}, before) {
+  try { const r = await call('aum_act', { p_room: room, p_token: token, p_action: action, p_data: data }, before); if (r.error) { toast(r.error); snd.no(); } return r; }
+  catch { netFail(); return { error: 'red' }; }
+}
+function netFail() { if (++fails > 1) $('#net').hidden = false; }
+let pollT, polling = false;
+async function poll() {
+  clearTimeout(pollT);
+  if (!token || polling) return;
+  if (!document.hidden) { polling = true; try { await call('aum_state', { p_room: room, p_token: token }); } catch { netFail(); } polling = false; }
+  if (token) pollT = setTimeout(poll, document.hidden ? 5000 : S?.phase === 'lobby' || S?.phase === 'end' ? 1600 : 1000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); awake(); } });
+let wl; async function awake() { try { if (token && !document.hidden && (!wl || wl.released)) wl = await navigator.wakeLock?.request('screen'); } catch { } }
+
+function leaveLocal(msg) {
+  store.set('token:' + room, null); token = null; S = null; clearTimeout(pollT); wl?.release?.(); wl = null; key = ''; cfgWait = cfgFly = null; $('#menu').close();
+  $('#net').hidden = true; show('home'); if (msg) toast(msg);
+}
+
+// ---------- Pantallas ----------
+let view = '';
+function show(v) { if (v === view) return; view = v; $$('.view').forEach(e => e.hidden = e.id !== v); scrollTo(0, 0); }
+const side = id => S.sides.find(x => x.id === id), myTurn = () => !!S.me.side && S.me.side === S.turn;
+const teamed = () => S.cfg.mode === 'teams';
+const who = x => x.team ? 'el ' + x.name.toLowerCase() : x.name, Who = x => x.team ? 'El ' + x.name.toLowerCase() : x.name, toWho = x => x.team ? 'al ' + x.name.toLowerCase() : 'a ' + x.name;
+function render() {
+  const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v);
+  if (v === 'lobby') return rLobby(); if (v === 'end') return rEnd();
+  const ph = S.phase === 'reveal' ? 'play' : S.phase; for (const p of ['rps', 'pick', 'play']) $('#' + p).hidden = p !== ph;
+  setText($('#game .where'), S.phase === 'rps' ? '¿Quién empieza?' : `Ronda ${S.round} de ${S.cfg.rounds}` + (S.cat ? ` · ${S.cat}` : ''));
+  rScore(); ({ rps: rRps, pick: rPick, play: rPlay })[ph](); tick();
+}
+// Marcador: el dinero de cada bando, siempre a la vista. No adelanta el resultado antes de abrir las trampillas.
+function rScore() {
+  const ul = $('#score'), hide = S.phase === 'reveal' && !panelUp; ul.className = S.sides.length <= 2 ? 'duel' : '';
+  while (ul.childElementCount < S.sides.length) ul.append(h('li', {}, h('span'), h('b'))); while (ul.childElementCount > S.sides.length) ul.lastChild.remove();
+  S.sides.forEach((x, i) => { const li = ul.children[i], on = S.phase !== 'rps' && x.id === S.turn, m = hide && on ? x.prev : x.money;
+    li.className = `${on ? 'on ' : ''}${m && x.here ? '' : 'out '}${x.team ? 't' + x.team : ''}`; setText(li.children[0], x.name + (x.id === S.me.side ? (x.team ? ' (el tuyo)' : ' (tú)') : '')); setText(li.children[1], eur(m));
+    if (on && ul.dataset.on !== x.id) { ul.dataset.on = x.id; ul.scrollTo({ left: li.offsetLeft - ul.offsetLeft - 20, behavior: 'smooth' }); } });
+}
+
+// Entrada
+$$('.rain').forEach(r => { for (let i = 0; i < 16; i++) { const w = h('div', { className: 'wad' }), s = 34 + (i * 17) % 38;
+  w.style.cssText = `--w:${s}px;--x:${(i * 37) % 92}%;--y:${20 + (i * 29) % 150}px;--t:${2.6 + (i % 5) * .7}s;--d:-${(i * 1.13) % 6}s;--r:${i % 2 ? 300 : -260}deg`; r.append(w); } });
+const roomName = r => r === 'principal' ? 'Sala principal' : 'Sala ' + r;
+function roomNote() { $('#roomNote').textContent = room === 'principal' ? 'El primero en entrar es el administrador.' : `Vas a entrar en la sala «${room}».`; }
+$('#name').value = store.get('name') || ''; $('#room').value = room === 'principal' ? '' : room; roomNote();
+$('#room').oninput = e => { room = cleanRoom(e.target.value); roomNote(); };
+$('#join').onsubmit = async e => {
+  e.preventDefault(); const b = $('#enter'), name = $('#name').value.trim(); if (!name) return $('#name').focus();
+  b.disabled = true; b.textContent = 'Entrando…'; store.set('name', name);
+  try {
+    const r = await rpc('aum_join', { p_room: room, p_name: name });
+    if (r.error) toast(r.error);
+    else { store.set('token:' + room, r.token); begin(r.token); }
+  } catch { toast('No hay conexión con el servidor. Prueba otra vez.'); }
+  b.disabled = false; b.textContent = 'Entrar';
+};
+function begin(t) {
+  token = t; applied = seq; skew = 0; fails = 0;
+  history.replaceState(null, '', room === 'principal' ? location.pathname : '?sala=' + room);
+  drawQr(); poll(); awake();
+}
+
+// Sala
+const link = () => location.origin + location.pathname + (room === 'principal' ? '' : '?sala=' + room);
+function drawQr() { const q = qrcode(0, 'M'); q.addData(link()); q.make(); $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
+$('#share').onclick = async () => {
+  try { if (navigator.share) return await navigator.share({ title: 'Atrapa un millón', text: '¡Entra a jugar!', url: link() }); await navigator.clipboard.writeText(link()); toast('Enlace copiado'); }
+  catch (e) { if (e.name !== 'AbortError') toast(link()); }
+};
+const JOKERS = { quitar: ['Descarte', 'Quita una respuesta falsa', 'Quitar una falsa'], tiempo: ['+30 segundos', 'Más tiempo solo para ti', '+30 segundos'], paracaidas: ['Paracaídas', 'Recuperas la mitad de lo que pierdas en esa pregunta', 'Paracaídas'] };
+const TEAMS = ['Equipo naranja', 'Equipo verde', 'Equipo rosa', 'Equipo azul'];
+const OPTS = {
+  mode: [['solo', 'Cada uno por su cuenta'], ['teams', 'Por equipos']], teams: [2, 3, 4].map(v => [v, v + ' equipos']),
+  money: [...[100000, 250000, 500000, 1000000].map(v => [v, eur(v)]), ['other', 'Otra']],
+  format: [['tv', 'Como en la tele'], ['mix', 'Mezcladas'], ['4', 'Siempre 4'], ['3', 'Siempre 3'], ['2', 'Siempre 2']], secs: [30, 45, 60, 90].map(v => [v, String(v)]),
+};
+let otherOpen = false;
+// Los cambios se juntan y se envían de uno en uno; mientras, mandan sobre lo que diga el servidor.
+let cfgWait = null, cfgFly = null, cfgT;
+function setCfg(d) { cfgWait = { ...cfgWait, ...d }; S.cfg = { ...S.cfg, ...d }; rLobby(); clearTimeout(cfgT); cfgT = setTimeout(sendCfg, 250); }
+async function sendCfg() { clearTimeout(cfgT); while (cfgFly) await cfgSent; if (!cfgWait) return; cfgFly = cfgWait; cfgWait = null; cfgSent = act('config', cfgFly, () => { cfgFly = null; }); await cfgSent; cfgFly = null; }
+let cfgSent = null;
+for (const seg of $$('#settings .seg')) { const k = seg.dataset.key;
+  seg.append(...OPTS[k].map(([v, t]) => { const b = h('button', { type: 'button', textContent: t }); b.dataset.v = v;
+    b.onclick = () => { if (k === 'money') { otherOpen = v === 'other'; if (otherOpen) { $('#moneyIn').value = group(S.cfg.money); rLobby(); return $('#moneyIn').select(); } } setCfg({ [k]: v }); }; return b; })); }
+$('#moneyIn').oninput = e => { const d = e.target.value.replace(/\D/g, '').slice(0, 8); e.target.value = d && group(d); };
+$('#moneyIn').onchange = e => { const v = +e.target.value.replace(/\D/g, ''); if (!v) return; const m = Math.min(1e7, Math.max(1e4, Math.round(v / 1e4) * 1e4)); e.target.value = group(m); if (m !== v) toast('Ajustado a ' + eur(m)); setCfg({ money: m }); };
+$('#moneyIn').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+$$('[data-step]').forEach(b => b.onclick = () => setCfg({ rounds: Math.min(20, Math.max(1, S.cfg.rounds + +b.dataset.step)) }));
+$('#jokerCfg').append(...Object.entries(JOKERS).map(([k, [t, d]]) => { const i = h('input', { type: 'checkbox', id: 'j-' + k });
+  i.onchange = () => setCfg({ jokers: Object.keys(JOKERS).filter(x => $('#j-' + x).checked) }); return h('label', { className: 'sw' }, h('span', {}, h('b', { textContent: t }), h('small', { textContent: d })), i); }));
+$('#voteCfg').onchange = e => setCfg({ vote: e.target.checked });
+$('#start').onclick = async e => { e.target.disabled = true; await sendCfg(); await act('start'); e.target.disabled = false; };
+
+function rLobby() {
+  const { cfg, me } = S, admin = S.players.find(p => p.admin);
+  setText($('#lobbyTitle'), roomName(S.room)); setText($('#count'), S.players.length === 1 ? 'Estás solo en la sala' : `${S.players.length} personas en la sala`);
+  const T = teamed(), box0 = $('#people'), sig = JSON.stringify([S.players, T, cfg.teams, me.admin]);
+  if (box0.dataset.sig !== sig) { box0.dataset.sig = sig; box0.className = T ? 'teams' : '';
+    const tag = p => p.admin ? h('small', { textContent: T ? 'admin' : 'administrador' }) : p.away ? h('small', { textContent: 'ausente' }) : null;
+    const kick = p => me.admin && p.id !== me.id ? h('button', { textContent: '×', ariaLabel: 'Echar a ' + p.name, onclick: () => act('kick', { id: p.id }) }) : null;
+    const nm = p => h('span', { textContent: p.name + (p.id === me.id ? ' (tú)' : '') });
+    box0.replaceChildren(...(!T ? S.players.map(p => h('li', { className: p.away ? 'off' : '' }, nm(p), tag(p), kick(p))) :
+      TEAMS.slice(0, cfg.teams).map((t, i) => h('li', { className: `team t${i + 1}` }, h('b', { textContent: t }), ...S.players.filter(p => p.team === i + 1).map(p => h('div', {}, nm(p), tag(p),
+        me.admin && p.id !== me.id ? h('button', { textContent: '⇄', ariaLabel: `Cambiar a ${p.name} de equipo`, onclick: () => act('team', { id: p.id, team: p.team % cfg.teams + 1 }) }) : null, kick(p))),
+        me.team !== i + 1 ? h('button', { className: 'joinT', textContent: 'Unirme', onclick: () => act('team', { team: i + 1 }) }) : null)))); }
+  $('#fs').disabled = !me.admin; setText($('#setTitle'), me.admin ? 'Configura la partida' : 'La partida');
+  const preset = OPTS.money.some(([v]) => v === cfg.money) && !otherOpen;
+  $$('#settings .seg').forEach(s => { const k = s.dataset.key; [...s.children].forEach(b => b.ariaPressed = String(k === 'money' && !preset ? b.dataset.v === 'other' : b.dataset.v === String(cfg[k]))); });
+  $('[data-key=teams]').hidden = !T; setText($('#l-rounds'), T ? 'Preguntas para cada equipo' : 'Preguntas para cada uno');
+  $('.other').hidden = preset; if (!preset && document.activeElement !== $('#moneyIn')) $('#moneyIn').value = group(cfg.money);
+  const a = Math.ceil(cfg.rounds / 2), b = Math.max(0, cfg.rounds - a - 1);
+  setText($('#formatNote'), cfg.format === 'tv' ? (cfg.rounds === 1 ? 'Una sola pregunta con 4 trampillas.' : `${a} con 4 trampillas, ${b ? b + ' con 3 y ' : ''}la última con 2.`) : cfg.format === 'mix' ? 'Cada ronda tiene 2, 3 o 4 trampillas al azar.' : cfg.format === '2' ? 'Todo a una sola respuesta, sin red.' : '');
+  setText($('#rounds'), String(cfg.rounds));
+  for (const k in JOKERS) $('#j-' + k).checked = cfg.jokers.includes(k); $('#voteCfg').checked = cfg.vote;
+  const cats = S.cats || [], box = $('#cats'); if (box.childElementCount !== cats.length) box.replaceChildren(...cats.map(c => h('button', { type: 'button', textContent: c, onclick: () => {
+    let on = S.cfg.cats.length ? S.cfg.cats : S.cats; on = on.includes(c) ? on.filter(x => x !== c) : [...on, c];
+    if (!on.length) return toast('Deja al menos un tema'); setCfg({ cats: on.length === S.cats.length ? [] : on }); } })));
+  [...box.children].forEach(e => e.ariaPressed = String(!cfg.cats.length || cfg.cats.includes(e.textContent)));
+  $('#start').hidden = !me.admin; setText($('#waitAdmin'), me.admin ? '' : `Esperando a que ${admin?.name ?? 'el administrador'} empiece la partida`);
+}
+
+// Piedra, papel o tijera
+let key = '', panelUp = false;
+const HAND = { piedra: ['✊', 'Piedra'], papel: ['✋', 'Papel'], tijera: ['✌️', 'Tijera'] };
+$('#throws').append(...Object.entries(HAND).map(([k, [e, t]]) => h('button', { type: 'button', onclick: () => { const x = side(S.me.side); if (!x || x.thrown) return; x.thrown = true; x.throw = k; snd.add(); buzz(20); rRps(); act('throw', { t: k, no: S.rpsNo }); } }, h('span', { textContent: e }), t)));
+function rRps() {
+  const k = `r${S.game}-${S.rpsNo}-${S.rpsShow}`, me = side(S.me.side), inIt = me && S.sides.filter(x => x.contender || (S.rpsShow && x.throw)).includes(me);
+  if (key !== k) { key = k; if (S.rpsShow) buzz([30, 200, 30, 200, 60]); }
+  const drum = S.rpsShow && now() - S.started < 1100, cont = S.sides.filter(x => S.rpsShow ? x.throw : x.contender), winners = cont.filter(x => x.contender), done = S.rpsShow && !drum;
+  setText($('#rps h2'), done ? (S.rpsNote === 'tie' ? '¡Empate! Otra vez' : winners.length === 1 ? `Empieza ${who(winners[0])}` : `Siguen ${list(winners.map(who))}`) : 'Piedra, papel o tijera');
+  setText($('#rps .sub'), done ? (S.rpsNote === 'luck' ? 'Demasiados empates: lo ha decidido el azar.' : '') : drum ? '¡Ya!' : inIt ? (me.thrown ? 'Esperando a los demás…' : S.rpsNo === 1 ? 'Elige rápido. Quien gana empieza.' : 'Elige otra vez.') : 'Mira quién empieza.');
+  $('#throws').hidden = S.rpsShow || !inIt || me.thrown;
+  $('#duel').replaceChildren(...cont.map(x => h('li', { className: drum ? 'shake' : done && S.rpsNote !== 'tie' ? (x.contender ? 'win' : 'lost') : '' },
+    h('span', { textContent: done ? HAND[x.throw][0] : S.rpsShow ? '✊' : x.throw ? HAND[x.throw][0] : x.thrown ? '👍' : '…' }), x.name, h('small', { textContent: S.rpsShow ? '' : x.thrown ? 'Listo' : 'Eligiendo' }))));
+  if (done && $('#duel').dataset.k !== k) { $('#duel').dataset.k = k; S.rpsNote === 'tie' ? snd.no() : winners.includes(me) ? snd.win() : snd.add(); }
+}
+
+// Tema
+function rPick() {
+  const k = 't' + S.tseq, mineT = myTurn(), box = $('#pickBtns');
+  if (key !== k) { key = k; box.replaceChildren(...S.pickCats.map((c, i) => h('button', { type: 'button', textContent: c, onclick: () => { snd.add(); [...box.children].forEach(b => b.disabled = true); act('pick', { i, t: S.tseq }); } }))); if (mineT) yourTurn(); }
+  setText($('#pick h2'), mineT ? '¡Te toca! Elige tema' : `${Who(side(S.turn))} elige tema`); if (!mineT) [...box.children].forEach(b => b.disabled = true);
+}
+let cued = '';
+function yourTurn() { const c = S.game + '-' + S.tseq; if (cued === c) return; cued = c; if (S.phase === 'play') toast('¡Te toca!'); snd.turn(); buzz([80, 60, 80]); }
+
+// Pregunta. "pend" es lo que has tocado y aún no ha salido; "fly", lo que va de camino al servidor.
+let pend = [], fly = null, by = 1, armed = null, timer = null, flying = null, revealSeen = -1, busy = false;
+const money = () => side(S.turn).money;
+const at = i => S.bet[i] + (S.phase === 'play' ? (pend[i] || 0) + (fly?.[i] || 0) : 0);
+const bets = () => S.opts.map((_, i) => at(i)), hand = () => money() - sum(bets());
+const canBet = () => S?.phase === 'play' && myTurn() && !busy && now() < S.deadline + S.extra * 1000;
+$('#by').append(...[[1, '1 fajo'], [5, '5'], [0, 'Todo']].map(([v, t]) => { const b = h('button', { type: 'button', textContent: t, onclick: () => { by = v; rDock(); } }); b.dataset.v = v; return b; }));
+
+function put(i, dir) {
+  if (!canBet() || i === S.removed) return;
+  const step = by ? by * S.bundle : Infinity, t = $('#traps').children[i], b = bets(), nope = m => { toast(m); snd.no(); buzz(40); t.classList.remove('nope'); void t.offsetWidth; t.classList.add('nope'); };
+  if (dir > 0) {
+    if (!hand()) return nope('Ya no te queda dinero en la mano');
+    if (!b[i] && b.filter((v, j) => !v && j !== S.removed).length === 1) return nope('Siempre tiene que quedar una vacía');
+    pend[i] += Math.min(step, hand()); snd.add();
+  } else { if (!b[i]) return; pend[i] -= Math.min(step, b[i]); snd.take(); }
+  buzz(8); clearTimeout(timer); timer = setTimeout(flush, 200); rTraps(); rDock();
+}
+async function flush() {
+  clearTimeout(timer); timer = null; while (flying) await flying;
+  if (S?.phase !== 'play' || !pend.some(Boolean)) return;
+  fly = pend; pend = fly.map(() => 0); flying = act('bet', { d: fly, t: S.tseq }, () => { fly = null; }); await flying; flying = null;
+  if (fly) { fly = null; if (S?.phase === 'play') { rTraps(); rDock(); } }
+}
+
+function rPlay() {
+  const k = 'q' + S.tseq;
+  if (key !== k) {
+    key = k; pend = S.opts.map(() => 0); fly = null; clearTimeout(timer); timer = null; armed = null; revealSeen = -1; panelUp = false; busy = false; $('#result').hidden = true;
+    if (myTurn() && S.phase === 'play') yourTurn();
+    $('#q').textContent = S.q; const box = $('#traps'); box.className = 'n' + S.opts.length;
+    box.replaceChildren(...S.opts.map((o, i) => h('div', { className: 'trap' }, h('div', { className: 'ans' + (o.length > 20 ? ' long' : ''), textContent: o }),
+      h('button', { className: 'shaft', type: 'button', ariaLabel: 'Poner dinero en ' + o, onclick: () => put(i, 1) }, h('div', { className: 'pile' }), h('div', { className: 'doors' }, h('i'), h('i'))),
+      h('div', { className: 'ctl' }, h('button', { type: 'button', textContent: '−', ariaLabel: 'Quitar dinero de ' + o, onclick: () => put(i, -1) }), h('b'), h('button', { type: 'button', textContent: '+', ariaLabel: 'Añadir dinero a ' + o, onclick: () => put(i, 1) })))));
+    rScore();
+  }
+  rTraps(); rDock();
+}
+function rTraps() {
+  $('#traps').classList.toggle('still', !canBet());
+  [...$('#traps').children].forEach((t, i) => {
+    const v = at(i), n = Math.min(60, Math.ceil(v / S.bundle)), p = t.querySelector('.pile'), no = S.removed === i;
+    while (p.childElementCount < n) p.append(h('div', { className: 'wad' })); while (p.childElementCount > n) p.lastChild.remove();
+    p.classList.toggle('many', n > 16); t.classList.toggle('empty', !v); t.classList.toggle('gone', no && S.phase === 'play');
+    if (!t.classList.contains('open')) setText(t.querySelector('b'), v ? eur(v) : no ? 'Es falsa' : 'Vacía');
+    const [m, , a] = t.querySelector('.ctl').children; m.disabled = !v; a.disabled = no;
+  });
+}
+function rDock() {
+  const play = S.phase === 'play', live = play && myTurn(), x = side(S.turn); $('#dock').hidden = !live; $('#wait').hidden = live || !play;
+  if (!play) return;
+  const left = hand();
+  if (live) {
+    setText($('#handAmt'), eur(left)); [...$('#by').children].forEach(b => b.ariaPressed = String(+b.dataset.v === by));
+    const b = $('#lock'); b.disabled = left > 0 || busy; setText(b, left ? `Te falta colocar ${eur(left)}` : 'Confirmar');
+    const sig = JSON.stringify([x.jokers, armed, S.chute, S.extra, S.removed, S.cfg.jokers]); if ($('#jokers').dataset.sig === sig) return; $('#jokers').dataset.sig = sig;
+    $('#jokers').replaceChildren(...S.cfg.jokers.map(j => { const has = x.jokers.includes(j), on = j === 'paracaidas' ? S.chute : j === 'tiempo' ? S.extra > 0 : S.removed != null;
+      return h('button', { type: 'button', disabled: !has || (j === 'quitar' && S.opts.length < 3), className: on ? 'on' : armed === j ? 'arm' : '', textContent: armed === j ? 'Toca otra vez' : on && j === 'paracaidas' ? 'Paracaídas puesto' : JOKERS[j][2], onclick: () => joker(j) }); }));
+  } else {
+    const w = $('#wait').children, used = [S.removed != null && 'descarte', S.extra && '+30 segundos', S.chute && 'paracaídas'].filter(Boolean);
+    setText(w[0], `Juega ${who(x)}`);
+    setText(w[1], (left ? `Le quedan por colocar ${eur(left)}` : 'Lo tiene todo colocado') + (used.length ? ` · Usa ${list(used)}` : ''));
+  }
+}
+let armT;
+async function joker(j) {
+  if (!canBet()) return; clearTimeout(armT);
+  if (armed !== j) { armed = j; armT = setTimeout(() => { armed = null; if (S?.phase === 'play') rDock(); }, 3500); return rDock(); }
+  armed = null; if (j === 'quitar') { busy = true; await flush(); while (flying) await flying; } // cambia las trampillas: espera a que llegue todo
+  const had = sum(bets()), r = await act('joker', { j, t: S.tseq }); busy = false;
+  if (S?.phase !== 'play') return;
+  if (!r.error) { snd.win(); if (j === 'quitar' && had && !sum(bets())) toast('Reparte de nuevo: una tiene que quedar vacía'); }
+  rTraps(); rDock();
+}
+$('#lock').onclick = async () => {
+  if (!canBet() || hand()) return; busy = true; rDock(); await flush(); while (flying) await flying;
+  if (S?.phase === 'play') await act('lock', { t: S.tseq }); busy = false; buzz(25); if (S?.phase === 'play') { rTraps(); rDock(); }
+};
+
+// Apertura de trampillas: todos los móviles calculan el mismo orden y los mismos tiempos.
+function reveal() {
+  const bad = S.opts.map((_, i) => i).filter(i => i !== S.correct).sort((a, b) => S.bet[a] - S.bet[b] || a - b), t = now() - S.started;
+  const when = bad.map((_, i) => 1300 + i * 1700 + (i === bad.length - 1 ? 1000 : 0)), end = when.at(-1) + 1300, open = when.filter(x => t >= x).length;
+  if (open !== revealSeen) { if (open > Math.max(0, revealSeen)) { snd.open(); buzz(S.bet[bad[open - 1]] ? [60, 40, 120] : 30); } revealSeen = open; }
+  [...$('#traps').children].forEach((e, i) => { const k = bad.indexOf(i), isOpen = k >= 0 && k < open; e.classList.toggle('open', isOpen); e.classList.toggle('next', open < bad.length && !isOpen); e.classList.toggle('right', t >= end - 700 && i === S.correct);
+    if (isOpen) setText(e.querySelector('b'), S.bet[i] ? '−' + eur(S.bet[i]) : 'Falsa'); });
+  setText($('#clock'), ''); $('#game .time').style.visibility = 'hidden';
+  if (t < end) return;
+  const x = side(S.turn), box = $('#result'), mineT = myTurn(), alive = S.sides.filter(s => s.money > 0 && s.here), nx = alive.find(s => S.sides.indexOf(s) > S.sides.indexOf(x));
+  const last = !nx && (!alive.length || S.round >= S.cfg.rounds || (alive.length === 1 && S.sides.length > 1)), then = nx || alive[0];
+  if (!panelUp) {
+    panelUp = true; box.hidden = false; const saved = x.money - S.bet[S.correct], verb = mineT ? (teamed() ? 'Salváis' : 'Salvas') : `${Who(x)} salva`;
+    box.querySelector('h3').textContent = !x.money ? (mineT ? (teamed() ? 'Os quedáis sin nada' : 'Te quedas sin nada') : `${Who(x)} se queda sin nada`) : x.money === x.prev && !saved ? (mineT ? '¡Todo a salvo!' : `${Who(x)} lo salva todo`) : `${verb} ${eur(x.money)}`;
+    box.querySelector('p').textContent = saved > 0 ? `El paracaídas devuelve ${eur(saved)}.` : x.money < x.prev ? `Se han ido ${eur(x.prev - x.money)}.` : `Sigue${mineT ? (teamed() ? 'is' : 's') : ''} con ${eur(x.money)}.`.replace('Sigueis', 'Seguís');
+    x.money ? snd.win() : snd.lose(); rScore();
+  }
+  const s = Math.max(0, Math.ceil((S.deadline - now()) / 1000)), b = $('#next'); b.hidden = !S.me.admin; setText(b, last ? 'Ver el resultado final' : S.sides.length === 1 ? 'Siguiente pregunta' : 'Siguiente turno');
+  setText(box.querySelector('small'), (last ? 'Resultado final' : S.sides.length === 1 ? 'Siguiente pregunta' : then.id === S.me.side ? (teamed() ? 'Os toca' : 'Te toca') : `Le toca ${toWho(then)}`) + ` en ${s} s`);
+}
+$('#next').onclick = async e => { e.target.disabled = true; await act('next'); e.target.disabled = false; };
+
+// Final
+function rEnd() {
+  const k = 'e' + S.game, r = [...S.sides].sort((a, b) => b.money - a.money || (b.out || 99) - (a.out || 99)), top = r[0]?.money || 0, w = r.filter(p => p.money === top && top), admin = S.players.find(p => p.admin);
+  if (key !== k) { key = k; const won = w.some(p => p.id === S.me.side); $('#end h2').textContent = !w.length ? 'Nadie salva nada' : S.sides.length === 1 ? 'Te llevas' : won && w.length === 1 ? (teamed() ? '¡Habéis ganado!' : '¡Has ganado!') : w.length > 1 ? `Empatan ${list(w.map(who))}` : `Gana ${who(w[0])}`;
+    $('#end .prize').textContent = w.length ? eur(top) : 'La casa gana'; $('#end .stage').hidden = !w.length;
+    let pos = 0, prev; $('#end .rank').replaceChildren(...r.map((p, i) => { if (!prev || prev.money !== p.money || prev.out !== p.out) pos = i + 1; prev = p; const mates = p.team ? S.players.filter(q => q.side === p.id).map(q => q.name) : [];
+      return h('li', { className: (p.id === S.me.side ? 'me ' : '') + (p.money ? '' : 'zero') }, h('span', { textContent: pos }), h('span', { textContent: p.name + (mates.length ? `: ${list(mates)}` : '') }), h('b', { textContent: p.money || !p.out ? eur(p.money) : `Cayó en la ronda ${p.out}` })); }));
+    won ? snd.win() : snd.lose(); }
+  $('#again').hidden = !S.me.admin; setText($('#waitAgain'), S.me.admin ? '' : `Esperando a que ${admin?.name ?? 'el administrador'} prepare otra`);
+}
+$('#again').onclick = () => act('lobby');
+
+// ---------- Reloj ----------
+let lastSec;
+function tick() {
+  if (!S || view !== 'game') return;
+  if (S.phase === 'reveal') return reveal();
+  $('#result').hidden = true;
+  const play = S.phase === 'play', total = play ? (S.cfg.secs + S.extra) * 1000 : S.deadline - S.started, left = Math.max(0, S.deadline + (play ? S.extra * 1000 : 0) - now()), sec = Math.ceil(left / 1000), read = play ? Math.ceil((left - total) / 1000) : 0;
+  const bar = $('#game .time'); bar.style.visibility = S.rpsShow ? 'hidden' : ''; bar.firstElementChild.style.transform = `scaleX(${Math.min(1, left / total)})`; bar.classList.toggle('hot', play && left < 10000);
+  setText($('#clock'), play ? (read > 0 ? `Lee · ${read}` : String(sec)) : ''); $('#clock').classList.toggle('hot', play && sec <= 10); $('#clock').classList.toggle('read', read > 0);
+  if (S.phase === 'rps' && S.rpsShow && $('#duel').dataset.k !== key && now() - S.started >= 1100) rRps();
+  if (play && sec !== lastSec) { if (sec && sec <= 10) { snd.tick(); if (sec <= 5 && myTurn()) buzz(15); } if (!sec) { if (timer) flush(); rTraps(); } lastSec = sec; }
+}
+setInterval(tick, 200);
+
+// ---------- Menú ----------
+$$('[data-menu]').forEach(b => b.onclick = () => {
+  const go = (t, f, c = '') => h('button', { type: 'button', textContent: t, className: c, onclick: () => { $('#menu').close(); f(); } }), a = S.me.admin, inGame = S.phase !== 'lobby';
+  $('#menu div').replaceChildren(...[go(muted ? 'Activar el sonido' : 'Quitar el sonido', () => { muted = !muted; store.set('mute', muted ? '1' : null); }), inGame ? go('Compartir enlace', () => $('#share').click()) : null,
+    a && ['rps', 'pick', 'play'].includes(S.phase) && !S.rpsShow ? go('Acabar ya el tiempo', () => act('close')) : null, a && inGame ? go('Terminar la partida', () => act('lobby'), 'danger') : null,
+    go('Salir de la sala', () => act('leave'), 'danger'), go('Volver al juego', () => { })].filter(Boolean));
+  $('#menu').showModal();
+});
+$('#menu').onclick = e => { if (e.target === e.currentTarget) e.target.close(); };
+
+// Si este móvil ya estaba en la sala, vuelve a su sitio con su dinero.
+const saved = store.get('token:' + room); show('home'); if (saved) begin(saved);
