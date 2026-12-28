@@ -26,6 +26,7 @@ function tone(f, d = .1, type = 'sine', v = .15, at = 0, to) {
 const snd = {
   add: () => tone(520, .06, 'triangle'), take: () => tone(300, .06, 'triangle'), no: () => tone(140, .18, 'square', .06),
   tick: () => tone(900, .04, 'square', .05), open: () => { tone(210, .5, 'sawtooth', .14, 0, 38); tone(75, .35, 'sine', .4, .08, 40); },
+  out: () => [880, 660, 880].forEach((f, i) => tone(f, .12, 'square', .08, i * .13)),
   turn: () => [392, 587, 784].forEach((f, i) => tone(f, .16, 'square', .07, i * .11)),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, .28, 'triangle', .18, i * .1)), lose: () => [330, 262, 196].forEach((f, i) => tone(f, .32, 'triangle', .16, i * .16)),
 };
@@ -65,11 +66,42 @@ let pollT, polling = false;
 async function poll() {
   clearTimeout(pollT);
   if (!token || polling) return;
-  if (!document.hidden) { polling = true; try { await call('aum_state', { p_room: room, p_token: token, p_h: S?.h ?? null }); } catch { netFail(); } polling = false; }
+  if (!document.hidden) { polling = true; try { await call('aum_state', { p_room: room, p_token: token, p_h: (goneAt ? '!' : '') + (S?.h ?? '') }); } catch { netFail(); } polling = false; }
   if (token) pollT = setTimeout(poll, document.hidden ? 5000 : S?.phase === 'lobby' || S?.phase === 'end' ? 1600 : 1000);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); awake(); ping(); if (hunt) seek(); } });
+document.addEventListener('visibilitychange', () => { document.hidden ? leaving() : returning(); if (!document.hidden) { poll(); awake(); ping(); if (hunt) seek(); } });
 let wl; async function awake() { try { if ((token || hunt) && !document.hidden && (!wl || wl.released)) wl = await navigator.wakeLock?.request('screen'); } catch { } }
+
+// ---------- Antitrampas ----------
+// Avisa a la sala en cuanto esta pantalla deja de verse (otra aplicación, otra pestaña, móvil bloqueado) o, en un ordenador, al pasar a otra ventana.
+let goneAt = 0, sigN = 0;
+const desk = matchMedia('(hover:hover) and (pointer:fine)').matches, playing = () => S && S.phase !== 'lobby' && S.phase !== 'end', guard = () => S?.cfg.guard ?? 'fine';
+const sig = () => sigN = Math.max(sigN + 1, Math.round(now()));
+function leaving() {
+  if (goneAt || !token) return; goneAt = Date.now(); if (timer) flush();
+  rpc('aum_act', { p_room: room, p_token: token, p_action: 'away', p_data: { n: sig() } }, true).catch(() => { });
+}
+function returning() {
+  if (!goneAt) return; const secs = (Date.now() - goneAt) / 1000; goneAt = 0; if (!token) return;
+  if (playing() && guard() !== 'off' && S.me.side && S.sides.length > 1) toast(`Has salido de la pantalla (${Math.max(1, Math.round(secs))} s). Los demás han recibido un aviso.`);
+  act('here', { n: sig(), secs });
+}
+if (desk) { addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) leaving(); }, 250)); addEventListener('focus', () => { if (!document.hidden) returning(); }); }
+addEventListener('pagehide', leaving);
+// Quién está fuera ahora y quién acaba de volver. Va encima del marcador de partidas, sin mover nada de sitio.
+let exitsSeen = {}, backNote = '', backTill = 0;
+function rOut() {
+  const box = $('#outs'), on = playing() && guard() !== 'off' && S.sides.length > 1, ps = on ? S.players.filter(p => p.id !== S.me.id && p.side && side(p.side)?.money) : [];
+  if (exitsSeen.game !== S.room + S.game) exitsSeen = { game: S.room + S.game, first: true };
+  for (const p of ps) { const o = exitsSeen[p.id] ??= exitsSeen.first ? { n: p.exits, secs: p.outSecs } : { n: 0, secs: 0 };
+    if (p.exits > o.n) { snd.out(); buzz([60, 50, 60]); }
+    if (!p.away && (p.exits > o.n || p.outSecs > o.secs)) { backNote = `${p.name} ha vuelto: ${Math.max(1, p.outSecs - o.secs)} s fuera`; backTill = now() + 6000; }
+    if (!p.away) o.secs = p.outSecs; o.n = p.exits; }
+  exitsSeen.first = false;
+  const out = ps.filter(p => p.away), one = out[0], secs = one?.awayAt ? Math.max(0, Math.round((now() - one.awayAt) / 1000)) : 0;
+  const t = out.length > 1 ? `Fuera de la pantalla: ${list(out.map(p => p.name))}` : one ? (one.awayAt ? `${one.name} ha salido de la pantalla · ${secs} s` : `${one.name} no responde`) : now() < backTill ? backNote : '';
+  box.hidden = !on || !t; box.classList.toggle('back', !one); setText(box.firstElementChild, t);
+}
 
 function leaveLocal(msg) {
   store.set('token:' + room, null); token = null; S = null; clearTimeout(pollT); wl?.release?.(); wl = null; key = ''; cfgWait = cfgFly = null; $('#menu').close();
@@ -83,7 +115,7 @@ const side = id => S.sides.find(x => x.id === id), myTurn = () => !!S.me.side &&
 const teamed = () => S.cfg.mode === 'teams';
 const who = x => x.team ? 'el ' + x.name.toLowerCase() : x.name, Who = x => x.team ? 'El ' + x.name.toLowerCase() : x.name, toWho = x => x.team ? 'al ' + x.name.toLowerCase() : 'a ' + x.name;
 function render() {
-  const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v); live(v === 'game'); rWins();
+  const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v); live(v === 'game'); rWins(); rOut();
   if (v === 'lobby') return rLobby(); if (v === 'end') return rEnd();
   const ph = S.phase === 'reveal' ? 'play' : S.phase; for (const p of ['rps', 'pick', 'play']) $('#' + p).hidden = p !== ph;
   setText($('#game .where'), S.phase === 'rps' ? '¿Quién pregunta?' : `Ronda ${S.round} de ${S.cfg.rounds}` + (S.level ? ` · ${LEVEL[S.level]}` : '') + (S.cat ? `\n${S.cat}` : ''));
@@ -97,12 +129,17 @@ function rWins() {
   $$('.wins').forEach(e => { e.hidden = S.players.length < 2; if (e.dataset.sig === sig) return; e.dataset.sig = sig;
     e.replaceChildren(h('small', { textContent: 'Partidas' }), h('div', { className: two ? 'two' : '' }, ...(two ? [nm(t[0]), n(t[0]), '–', n(t[1]), nm(t[1])] : t.map(x => h('p', {}, nm(x), n(x)))))); });
 }
+// Etiqueta de cada bando: si está fuera ahora o cuántas veces ha salido en esta partida.
+function outTag(x) {
+  const ps = S.players.filter(p => p.side === x.id), n = sum(ps.map(p => p.exits || 0)); if (guard() === 'off' || S.sides.length < 2 || !ps.length) return '';
+  return x.money && ps.some(p => p.id !== S.me.id && p.away) ? 'Fuera' : n ? many(n, 'salida', 'salidas') : '';
+}
 // Marcador: el dinero de cada bando, siempre a la vista. No adelanta el resultado antes de abrir las trampillas.
 function rScore() {
   const ul = $('#score'), hide = S.phase === 'reveal' && !panelUp; ul.className = S.sides.length <= 2 ? 'duel' : '';
-  while (ul.childElementCount < S.sides.length) ul.append(h('li', {}, h('span'), h('b'))); while (ul.childElementCount > S.sides.length) ul.lastChild.remove();
+  while (ul.childElementCount < S.sides.length) ul.append(h('li', {}, h('span'), h('b'), h('em'))); while (ul.childElementCount > S.sides.length) ul.lastChild.remove();
   S.sides.forEach((x, i) => { const li = ul.children[i], on = S.phase !== 'rps' && x.id === S.turn, m = hide && on ? x.prev : x.money;
-    li.className = `${on ? 'on ' : ''}${m && x.here ? '' : 'out '}${x.team ? 't' + x.team : ''}`; setText(li.children[0], x.name + (x.id === S.me.side ? (x.team ? ' (el tuyo)' : ' (tú)') : '')); setText(li.children[1], eur(m));
+    li.className = `${on ? 'on ' : ''}${m && x.here ? '' : 'out '}${x.team ? 't' + x.team : ''}`; setText(li.children[0], x.name + (x.id === S.me.side ? (x.team ? ' (el tuyo)' : ' (tú)') : '')); setText(li.children[1], eur(m)); setText(li.children[2], outTag(x));
     if (on && ul.dataset.on !== x.id) { ul.dataset.on = x.id; ul.scrollTo({ left: li.offsetLeft - ul.offsetLeft - 20, behavior: 'smooth' }); } });
 }
 
@@ -156,7 +193,7 @@ $('#join').onsubmit = e => {
 function begin(t) {
   token = t; applied = seq; skew = 0; fails = 0;
   history.replaceState(null, '', isOnline(room) ? location.pathname : '?sala=' + room);
-  if (!isOnline(room)) drawQr(); poll(); awake();
+  if (!isOnline(room)) drawQr(); goneAt = 0; poll().then(() => { if (token === t && !document.hidden) act('here', { n: sig(), secs: 0 }); }); awake();
 }
 
 // ---------- Perfil ----------
@@ -273,6 +310,7 @@ const OPTS = {
   money: [...[100000, 250000, 500000, 1000000].map(v => [v, eur(v)]), ['other', 'Otra']],
   level: [['sube', 'Va subiendo'], ['1', 'Fácil'], ['2', 'Media'], ['3', 'Difícil'], ['4', 'Muy difícil']],
   format: [['tv', 'Como en la tele'], ['mix', 'Mezcladas'], ['4', 'Siempre 4'], ['3', 'Siempre 3'], ['2', 'Siempre 2']], secs: [30, 45, 60, 90].map(v => [v, String(v)]),
+  guard: [['fine', 'Avisar y castigar'], ['warn', 'Solo avisar'], ['off', 'Nada']],
 };
 let otherOpen = false;
 // Los cambios se juntan y se envían de uno en uno; mientras, mandan sobre lo que diga el servidor.
@@ -295,9 +333,9 @@ $('#start').onclick = async e => { e.target.disabled = true; await sendCfg(); aw
 function rLobby() {
   const { cfg, me } = S, admin = S.players.find(p => p.admin);
   setText($('#lobbyTitle'), roomName(S.room)); $('#codeBox').hidden = !isCode(S.room); setText($('#codeBox b'), S.room); setText($('#count'), S.players.length === 1 ? 'Estás solo en la sala' : `${S.players.length} personas en la sala`);
-  const T = teamed(), box0 = $('#people'), sig = JSON.stringify([S.players, T, cfg.teams, me.admin]);
+  const T = teamed(), box0 = $('#people'), sig = JSON.stringify([S.players, T, cfg.teams, me.admin, guard()]);
   if (box0.dataset.sig !== sig) { box0.dataset.sig = sig; box0.className = T ? 'teams' : '';
-    const tag = p => p.admin ? h('small', { textContent: T ? 'admin' : 'administrador' }) : p.away ? h('small', { textContent: 'ausente' }) : null;
+    const tag = p => p.admin && !p.away && (p.guarded || guard() === 'off') ? h('small', { textContent: T ? 'admin' : 'administrador' }) : p.away ? h('small', { textContent: 'ausente' }) : !p.guarded && guard() !== 'off' ? h('small', { className: 'old', textContent: 'debe recargar' }) : null;
     const kick = p => me.admin && p.id !== me.id ? h('button', { textContent: '×', ariaLabel: 'Echar a ' + p.name, onclick: () => act('kick', { id: p.id }) }) : null;
     const nm = p => h('span', { textContent: p.name + (p.id === me.id ? ' (tú)' : '') });
     box0.replaceChildren(...(!T ? S.players.map(p => h('li', { className: p.away ? 'off' : '' }, nm(p), tag(p), kick(p))) :
@@ -306,12 +344,13 @@ function rLobby() {
         me.team !== i + 1 ? h('button', { className: 'joinT', textContent: 'Unirme', onclick: () => act('team', { team: i + 1 }) }) : null)))); }
   $('#fs').disabled = !me.admin; setText($('#setTitle'), me.admin ? 'Configura la partida' : 'La partida');
   const preset = OPTS.money.some(([v]) => v === cfg.money) && !otherOpen;
-  $$('#settings .seg').forEach(s => { const k = s.dataset.key; [...s.children].forEach(b => b.ariaPressed = String(k === 'money' && !preset ? b.dataset.v === 'other' : b.dataset.v === String(cfg[k] ?? 'sube'))); });
+  $$('#settings .seg').forEach(s => { const k = s.dataset.key; [...s.children].forEach(b => b.ariaPressed = String(k === 'money' && !preset ? b.dataset.v === 'other' : b.dataset.v === String(cfg[k] ?? (k === 'guard' ? 'fine' : 'sube')))); });
   $('[data-key=teams]').hidden = !T; setText($('#l-rounds'), T ? 'Preguntas para cada equipo' : 'Preguntas para cada uno');
   $('.other').hidden = preset; if (!preset && document.activeElement !== $('#moneyIn')) $('#moneyIn').value = group(cfg.money);
   const a = Math.ceil(cfg.rounds / 2), b = Math.max(0, cfg.rounds - a - 1);
   setText($('#formatNote'), cfg.format === 'tv' ? (cfg.rounds === 1 ? 'Una sola pregunta con 4 trampillas.' : `${a} con 4 trampillas, ${b ? b + ' con 3 y ' : ''}la última con 2.`) : cfg.format === 'mix' ? 'Cada ronda tiene 2, 3 o 4 trampillas al azar.' : cfg.format === '2' ? 'Todo a una sola respuesta, sin red.' : '');
   setText($('#levelNote'), (cfg.level ?? 'sube') === 'sube' ? 'Empieza con fáciles y acaba con muy difíciles.' : ''); setText($('#rounds'), String(cfg.rounds));
+  setText($('#guardNote'), guard() === 'fine' ? 'Todos reciben un aviso. Si sale más de 3 segundos en su pregunta, se le cierran las trampillas y pierde lo que no haya colocado.' : guard() === 'warn' ? 'Todos reciben un aviso, sin castigo.' : '');
   for (const k in JOKERS) $('#j-' + k).checked = cfg.jokers.includes(k); $('#voteCfg').checked = cfg.vote;
   const cats = ['Todos', ...S.cats || []], box = $('#cats'); if (box.childElementCount !== cats.length) box.replaceChildren(...cats.map((c, i) => h('button', { type: 'button', textContent: c, onclick: () => {
     const now = S.cfg.cats, on = !i ? [] : now.includes(c) ? now.filter(x => x !== c) : [...now, c]; setCfg({ cats: on.length === S.cats.length ? [] : on }); } })));
@@ -333,7 +372,7 @@ function rRps() {
   const drum = S.rpsShow && now() - S.started < 1100, cont = S.sides.filter(x => S.rpsShow ? x.throw : x.contender), winners = cont.filter(x => x.contender), done = S.rpsShow && !drum, first = side(S.first);
   setText($('#rps h2'), done ? (S.rpsNote === 'tie' ? '¡Empate! Otra vez' : winners.length === 1 ? (winners[0] === me ? (me.team ? '¡Ganáis!' : '¡Ganas!') : `Gana ${who(winners[0])}`) : `Siguen ${list(winners.map(who))}`) : 'Piedra, papel o tijera');
   setText($('#rps .sub'), done ? (S.rpsNote === 'luck' ? 'Demasiados empates: lo decide el azar. ' : '') + (first ? `La primera pregunta es para ${first === me ? (me.team ? 'vosotros' : 'ti') : who(first)}.` : '') : drum ? '¡Ya!' : inIt ? (me.thrown ? 'Esperando a los demás…' : S.rpsNo === 1 ? `${S.online ? versus() : ''}Elige rápido. Quien gana pregunta: la primera es para ${S.sides.length > 2 ? 'otro' : 'el otro'}.` : 'Elige otra vez.') : 'Mira quién gana.');
-  $('#throws').hidden = S.rpsShow || !inIt || me.thrown;
+  $('#throws').hidden = S.rpsShow || !inIt || me.thrown; $('#warn').hidden = guard() === 'off' || S.sides.length < 2; setText($('#warn'), guard() === 'fine' ? 'No salgas de esta pantalla: se avisa a todos y, si es en tu pregunta, se te cierran las trampillas.' : 'Si sales de esta pantalla, se avisa a todos.');
   $('#duel').replaceChildren(...cont.map(x => h('li', { className: drum ? 'shake' : done && S.rpsNote !== 'tie' ? (x.contender ? 'win' : 'lost') : '' },
     h('span', { textContent: done ? HAND[x.throw][0] : S.rpsShow ? '✊' : x.throw ? HAND[x.throw][0] : x.thrown ? '👍' : '…' }), x.name, h('small', { textContent: S.rpsShow ? '' : x.thrown ? 'Listo' : 'Eligiendo' }))));
   if (done && $('#duel').dataset.k !== k) { $('#duel').dataset.k = k; S.rpsNote === 'tie' ? snd.no() : winners.includes(me) ? snd.win() : snd.add(); }
@@ -442,6 +481,7 @@ function reveal() {
     panelUp = true; box.hidden = false; const saved = x.money - S.bet[S.correct], verb = mineT ? (teamed() ? 'Salváis' : 'Salvas') : `${Who(x)} salva`;
     box.querySelector('h3').textContent = !x.money ? (mineT ? (teamed() ? 'Os quedáis sin nada' : 'Te quedas sin nada') : `${Who(x)} se queda sin nada`) : x.money === x.prev && !saved ? (mineT ? '¡Todo a salvo!' : `${Who(x)} lo salva todo`) : `${verb} ${eur(x.money)}`;
     box.querySelector('p').textContent = saved > 0 ? `El paracaídas devuelve ${eur(saved)}.` : x.money < x.prev ? `Se han ido ${eur(x.prev - x.money)}.` : `Sigue${mineT ? (teamed() ? 'is' : 's') : ''} con ${eur(x.money)}.`.replace('Sigueis', 'Seguís');
+    if (S.foul) box.querySelector('p').prepend(h('b', { textContent: mineT && !teamed() ? 'Has salido de la pantalla en tu pregunta. ' : `${Who(x)} ha salido de la pantalla en su pregunta. ` }));
     if (won) box.querySelector('p').append(' ', h('b', { textContent: won.id !== S.me.side ? `Gana ${who(won)}.` : teamed() ? '¡Habéis ganado!' : '¡Has ganado!' }));
     x.money ? snd.win() : snd.lose(); rScore();
   }
@@ -451,12 +491,13 @@ function reveal() {
 $('#next').onclick = async e => { const b = e.currentTarget; b.disabled = true; await act('next'); if (!S?.online) b.disabled = false; };
 
 // Final
+function outNote(x) { const ps = S.players.filter(p => p.side === x.id && p.exits), n = sum(ps.map(p => p.exits)); return n && guard() !== 'off' && S.sides.length > 1 ? h('small', { textContent: `Salió de la pantalla ${many(n, 'vez', 'veces')} (${sum(ps.map(p => p.outSecs))} s)` }) : null; }
 function rEnd() {
   const k = 'e' + S.game, r = [...S.sides].sort((a, b) => b.won - a.won || a.quit - b.quit || b.money - a.money || (b.out || 99) - (a.out || 99)), top = r[0]?.money || 0, w = r.filter(p => p.won), admin = S.players.find(p => p.admin);
   if (key !== k) { key = k; const won = w.some(p => p.id === S.me.side); $('#end h2').textContent = S.online && !S.round ? 'Tu rival se ha ido' : !w.length ? 'Nadie salva nada' : S.sides.length === 1 ? 'Te llevas' : won && w.length === 1 ? (teamed() ? '¡Habéis ganado!' : '¡Has ganado!') : w.length > 1 ? `Empatan ${list(w.map(who))}` : `Gana ${who(w[0])}`;
     $('#end .prize').textContent = S.online && !S.round ? 'No cuenta como partida' : w.length ? eur(top) : 'La casa gana'; $('#end .stage').hidden = !w.length;
     let pos = 0, prev; $('#end .rank').replaceChildren(...r.map((p, i) => { if (!prev || prev.money !== p.money || prev.out !== p.out || prev.quit !== p.quit) pos = i + 1; prev = p; const mates = p.team ? S.players.filter(q => q.side === p.id).map(q => q.name) : [];
-      return h('li', { className: (p.id === S.me.side ? 'me ' : '') + (p.money && !p.quit ? '' : 'zero') }, h('span', { textContent: pos }), h('span', { textContent: p.name + (mates.length ? `: ${list(mates)}` : '') }), h('b', { textContent: p.quit ? 'Se fue' : p.money || !p.out ? eur(p.money) : `Cayó en la ronda ${p.out}` })); }));
+      return h('li', { className: (p.id === S.me.side ? 'me ' : '') + (p.money && !p.quit ? '' : 'zero') }, h('span', { textContent: pos }), h('span', {}, p.name + (mates.length ? `: ${list(mates)}` : ''), outNote(p)), h('b', { textContent: p.quit ? 'Se fue' : p.money || !p.out ? eur(p.money) : `Cayó en la ronda ${p.out}` })); }));
     $('#end .rank').hidden = S.online && !S.round; won ? snd.win() : snd.lose(); rGain(); seenK = S.kudos.length; }
   rPraise(); const on = S.online, x = on && rival(), ready = on && mine()?.ready; $('#other').hidden = !on; $('#other').className = x ? 'pale' : 'big';
   $('#again').hidden = on ? !x : !S.me.admin; $('#again').disabled = !!ready; setText($('#again'), on ? (ready ? `Esperando a ${x?.name ?? 'tu rival'}` : 'Revancha') : 'Jugar otra vez');
@@ -499,7 +540,7 @@ $$('[data-rank]').forEach(b => b.onclick = () => openRank()); $$('[data-close]')
 // ---------- Reloj ----------
 let lastSec;
 function tick() {
-  if (!S || view !== 'game') return;
+  if (!S || view !== 'game') return; rOut();
   if (S.phase === 'reveal') return reveal();
   $('#result').hidden = true;
   const play = S.phase === 'play', total = play ? (S.cfg.secs + S.extra) * 1000 : S.deadline - S.started, left = Math.max(0, S.deadline + (play ? S.extra * 1000 : 0) - now()), sec = Math.ceil(left / 1000), read = play ? Math.ceil((left - total) / 1000) : 0;
