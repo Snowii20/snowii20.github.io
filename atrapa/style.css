@@ -264,3 +264,13 @@ dialog h3{font-size:30px;margin-bottom:10px}
 @media(max-height:680px) and (max-width:759px){.trap{min-height:120px}.trap .ans{font-size:21px;min-height:40px;padding:6px 8px}.trap .ans.long{font-size:17px}#q{padding:8px 0}.bar{min-height:44px}#score{margin-bottom:6px}#score li{padding:4px 10px 5px}#score.duel b{font-size:25px}#throws button{min-height:120px}.big{min-height:50px}#dock{gap:8px;padding-top:8px}.ctl,.ctl button{height:42px;min-height:42px}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition-duration:.01s!important}.rain .wad{top:var(--y)}}
 #clock.read{font-size:26px;color:var(--cash)}
+/* Antitrampas */
+#outs{position:relative;z-index:3;height:0;flex:none}
+#outs p{position:absolute;inset:0 0 auto;min-height:35px;display:flex;align-items:center;justify-content:center;text-align:center;margin:0;padding:4px 10px;border-radius:8px;background:var(--bad);color:#fff;font-size:15px;font-weight:700;line-height:1.15}
+#outs.back p{background:var(--paper);color:var(--ink)}
+#score li{position:relative}
+#score em{position:absolute;right:6px;bottom:4px;font:700 12px/1.2 inherit;font-style:normal;font-size:12px;color:#fff;background:var(--bad);border-radius:4px;padding:1px 5px}
+#score em:empty{display:none}
+#people small.old{color:var(--cash)}
+#warn{text-align:center;margin-top:14px}
+.rank span small{display:block;font-weight:400}
