@@ -32,7 +32,7 @@ const snd = {
 const buzz = p => { if (!muted && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(p); };
 
 // ---------- Servidor ----------
-let room = cleanRoom(new URLSearchParams(location.search).get('sala')), token = null, S = null, skew = 0, fails = 0, seq = 0, applied = 0, acting = 0, lastAct = 0, quiet = false;
+let room = cleanRoom(new URLSearchParams(location.search).get('sala')), token = null, S = null, skew = 0, fails = 0, seq = 0, applied = 0, acting = 0, lastAct = 0;
 const now = () => Date.now() + skew;
 async function rpc(fn, args) {
   const r = await fetch(`${API}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(9000) });
@@ -46,8 +46,8 @@ async function call(fn, args, before) {
   const t1 = Date.now();
   if (tk !== token) return r;                   // respuesta de una sala de la que ya hemos salido
   fails = 0; $('#net').hidden = true;
-  if (r.gone) { leaveLocal(quiet || args.p_action === 'leave' ? '' : 'Ya no estás en la sala.'); return r; }
-  quiet = false; store.set('last', room + '|' + Date.now());
+  if (r.gone) { leaveLocal(args.p_action === 'leave' ? '' : 'Ya no estás en la sala.'); return r; }
+  store.set('last', room + '|' + Date.now());
   if (r.now && n > applied && (isAct || (!acting && n > lastAct))) {
     applied = n; before?.();
     const s = r.now - (t0 + t1) / 2; skew = skew && Math.abs(s - skew) < 1500 ? skew + (s - skew) * .2 : s;
@@ -72,7 +72,7 @@ let wl; async function awake() { try { if (token && !document.hidden && (!wl || 
 
 function leaveLocal(msg) {
   store.set('token:' + room, null); token = null; S = null; clearTimeout(pollT); wl?.release?.(); wl = null; key = ''; cfgWait = cfgFly = null; $('#menu').close();
-  $('#net').hidden = true; store.set('last', null); $('#code').value = isCode(room) && msg ? room : ''; home(); show('home'); if (msg) toast(msg);
+  $('#net').hidden = true; store.set('last', null); live(false); $('#code').value = isCode(room) && msg ? room : ''; home(); show('home'); if (msg) toast(msg);
 }
 
 // ---------- Pantallas ----------
@@ -82,7 +82,7 @@ const side = id => S.sides.find(x => x.id === id), myTurn = () => !!S.me.side &&
 const teamed = () => S.cfg.mode === 'teams';
 const who = x => x.team ? 'el ' + x.name.toLowerCase() : x.name, Who = x => x.team ? 'El ' + x.name.toLowerCase() : x.name, toWho = x => x.team ? 'al ' + x.name.toLowerCase() : 'a ' + x.name;
 function render() {
-  const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v);
+  const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v); live(v === 'game');
   if (v === 'lobby') return rLobby(); if (v === 'end') return rEnd();
   const ph = S.phase === 'reveal' ? 'play' : S.phase; for (const p of ['rps', 'pick', 'play']) $('#' + p).hidden = p !== ph;
   setText($('#game .where'), S.phase === 'rps' ? '¿Quién pregunta?' : `Ronda ${S.round} de ${S.cfg.rounds}` + (S.level ? ` · ${LEVEL[S.level]}` : '') + (S.cat ? `\n${S.cat}` : ''));
@@ -101,24 +101,44 @@ function rScore() {
 $$('.rain').forEach(r => { for (let i = 0; i < 16; i++) { const w = h('div', { className: 'wad' }), s = 34 + (i * 17) % 38;
   w.style.cssText = `--w:${s}px;--x:${(i * 37) % 92}%;--y:${20 + (i * 29) % 150}px;--t:${2.6 + (i % 5) * .7}s;--d:-${(i * 1.13) % 6}s;--r:${i % 2 ? 300 : -260}deg`; r.append(w); } });
 const roomName = r => r === 'principal' ? 'Sala principal' : 'Sala ' + r, isCode = r => /^\d{4}$/.test(r);
-// Inicio: con enlace o QR se entra directo a esa sala; si no, se crea una o se escribe el código.
+// Inicio: siempre se elige. Con enlace o QR sale además «Entrar en la sala X»; si este móvil ya tiene sitio en una, «Volver a la sala X».
 let invited = false;
-function home(r) { invited = !!r; if (r) room = r; $('#invited').hidden = !invited; $('#choose').hidden = invited; setText($('#enter'), invited ? `Entrar en la ${roomName(room).toLowerCase()}` : ''); if (!invited) history.replaceState(null, '', location.pathname); }
+const seat = () => { const [r, at] = (store.get('last') || '').split('|'), t = r && store.get('token:' + r); return t && Date.now() - at < 3 * 3600e3 ? { room: r, token: t, at: +at } : null; };
+const inTab = { get() { try { return sessionStorage.getItem('aum:live'); } catch { return null; } }, set(v) { try { sessionStorage.setItem('aum:live', v); } catch { } } };
+function live(on) { inTab.set(on ? room : ''); }   // partida en marcha en esta pestaña
+function home(r) {
+  const st = seat(); invited = !!r; if (r) room = r; else history.replaceState(null, '', location.pathname);
+  $('#invited').hidden = !invited; $('#create').classList.toggle('big', !invited); setText($('#enter'), invited ? `Entrar en la ${roomName(room).toLowerCase()}` : '');
+  $('#back').hidden = invited || !st; setText($('#back'), st ? `Volver a la ${roomName(st.room).toLowerCase()}` : '');
+}
 $('#name').value = store.get('name') || '';
 $('#code').oninput = e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); };
-$('#other').onclick = () => home();
-async function enter(btn, fn, args) {
-  const name = user ? user.name : $('#name').value.trim(); if (!name) { toast('Escribe tu nombre'); return $('#name').focus(); }
-  const t = btn.textContent, all = $$('#join button'); all.forEach(b => b.disabled = true); btn.textContent = 'Un momento…'; if (!user) store.set('name', name);
-  try { const r = await rpc(fn, { ...args, p_name: name, p_user: user?.user ?? null }); if (r.error) toast(r.error); else { room = r.room; store.set('token:' + room, r.token); begin(r.token); } }
-  catch { toast('No hay conexión con el servidor. Prueba otra vez.'); }
-  all.forEach(b => b.disabled = false); btn.textContent = t;
+async function busyHome(btn, f) {
+  const t = btn.textContent, all = $$('#join button'); all.forEach(b => b.disabled = true); btn.textContent = 'Un momento…';
+  try { await f(); } catch { toast('No hay conexión con el servidor. Prueba otra vez.'); }
+  all.forEach(b => b.disabled = false); if (btn.textContent === 'Un momento…') btn.textContent = t;
 }
+// Recupera el sitio que este móvil tenía en la sala. Devuelve false si ya no lo tiene.
+async function resume(r, t) { if ((await rpc('aum_state', { p_room: r, p_token: t })).gone) { store.set('token:' + r, null); return false; } room = r; begin(t); return true; }
+function enter(btn, fn, args) {
+  const name = user ? user.name : $('#name').value.trim(); if (!name) { toast('Escribe tu nombre'); return $('#name').focus(); }
+  if (!user) store.set('name', name);
+  return busyHome(btn, async () => {
+    const old = seat(), mine = args.p_room && store.get('token:' + args.p_room);
+    if (!mine || !await resume(args.p_room, mine)) {
+      const r = await rpc(fn, { ...args, p_name: name, p_user: user?.user ?? null }); if (r.error) return toast(r.error);
+      room = r.room; store.set('token:' + room, r.token); begin(r.token);
+    }
+    if (old && old.room !== room) { store.set('token:' + old.room, null); rpc('aum_act', { p_room: old.room, p_token: old.token, p_action: 'leave', p_data: {} }).catch(() => { }); }   // no se queda ocupando sitio en la anterior
+  });
+}
+$('#enter').onclick = e => enter(e.currentTarget, 'aum_join', { p_room: room });
+$('#back').onclick = e => { const st = seat(); if (st) busyHome(e.currentTarget, async () => { if (!await resume(st.room, st.token)) { store.set('last', null); home(st.room); toast('Ya no estabas en esa sala. Puedes volver a entrar.'); } }); };
 $('#create').onclick = e => enter(e.currentTarget, 'aum_create', {});
 $('#name').onkeydown = e => { if (e.key === 'Enter' && !invited && !isCode($('#code').value)) { e.preventDefault(); e.target.blur(); } };
 $('#join').onsubmit = e => {
-  e.preventDefault(); if (invited) return enter($('#enter'), 'aum_join', { p_room: room });
-  const c = $('#code').value; if (!isCode(c)) { toast('El código tiene 4 cifras'); return $('#code').focus(); }
+  e.preventDefault(); const c = $('#code').value; if (invited && !c) return $('#enter').click();
+  if (!isCode(c)) { toast('El código tiene 4 cifras'); return $('#code').focus(); }
   enter($('#joinBtn'), 'aum_join', { p_room: c });
 };
 function begin(t) {
@@ -381,7 +401,7 @@ $$('[data-menu]').forEach(b => b.onclick = () => {
 });
 $$('dialog').forEach(d => d.onclick = e => { if (e.target === d) d.close(); });
 
-// Si este móvil ya estaba en una sala, vuelve a su sitio con su dinero. Sin enlace, solo si fue hace poco.
-const asked = new URLSearchParams(location.search).get('sala'), [lastRoom, lastAt] = (store.get('last') || (store.get('token:principal') ? 'principal|' + Date.now() : '')).split('|');
-if (!asked && lastRoom && Date.now() - lastAt < 3 * 3600e3) { room = lastRoom; quiet = true; }
-const saved = asked || quiet ? store.get('token:' + room) : null; home(asked ? room : ''); show('home'); if (saved) begin(saved);
+// Arranque: sale el inicio y nadie entra solo en ninguna sala. Única excepción: recargar esta pestaña con la partida en marcha.
+const asked = new URLSearchParams(location.search).get('sala'), st0 = seat();
+if (st0 && inTab.get() === st0.room && Date.now() - st0.at < 6e5 && (!asked || cleanRoom(asked) === st0.room)) { room = st0.room; begin(st0.token); }
+else { live(false); home(asked && cleanRoom(asked) !== st0?.room ? cleanRoom(asked) : ''); show('home'); }
