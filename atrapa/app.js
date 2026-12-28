@@ -32,7 +32,7 @@ const snd = {
 const buzz = p => { if (!muted && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(p); };
 
 // ---------- Servidor ----------
-let room = cleanRoom(new URLSearchParams(location.search).get('sala')), token = null, S = null, skew = 0, fails = 0, seq = 0, applied = 0, acting = 0, lastAct = 0;
+let room = cleanRoom(new URLSearchParams(location.search).get('sala')), token = null, S = null, skew = 0, fails = 0, seq = 0, applied = 0, acting = 0, lastAct = 0, quiet = false;
 const now = () => Date.now() + skew;
 async function rpc(fn, args) {
   const r = await fetch(`${API}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: KEY, 'content-type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(9000) });
@@ -46,7 +46,8 @@ async function call(fn, args, before) {
   const t1 = Date.now();
   if (tk !== token) return r;                   // respuesta de una sala de la que ya hemos salido
   fails = 0; $('#net').hidden = true;
-  if (r.gone) { leaveLocal('Ya no estás en la sala.'); return r; }
+  if (r.gone) { leaveLocal(quiet || args.p_action === 'leave' ? '' : 'Ya no estás en la sala.'); return r; }
+  quiet = false; store.set('last', room + '|' + Date.now());
   if (r.now && n > applied && (isAct || (!acting && n > lastAct))) {
     applied = n; before?.();
     const s = r.now - (t0 + t1) / 2; skew = skew && Math.abs(s - skew) < 1500 ? skew + (s - skew) * .2 : s;
@@ -71,7 +72,7 @@ let wl; async function awake() { try { if (token && !document.hidden && (!wl || 
 
 function leaveLocal(msg) {
   store.set('token:' + room, null); token = null; S = null; clearTimeout(pollT); wl?.release?.(); wl = null; key = ''; cfgWait = cfgFly = null; $('#menu').close();
-  $('#net').hidden = true; show('home'); if (msg) toast(msg);
+  $('#net').hidden = true; store.set('last', null); $('#code').value = isCode(room) && msg ? room : ''; home(); show('home'); if (msg) toast(msg);
 }
 
 // ---------- Pantallas ----------
@@ -84,7 +85,7 @@ function render() {
   const v = S.phase === 'lobby' || S.phase === 'end' ? S.phase : 'game'; show(v);
   if (v === 'lobby') return rLobby(); if (v === 'end') return rEnd();
   const ph = S.phase === 'reveal' ? 'play' : S.phase; for (const p of ['rps', 'pick', 'play']) $('#' + p).hidden = p !== ph;
-  setText($('#game .where'), S.phase === 'rps' ? '¿Quién empieza?' : `Ronda ${S.round} de ${S.cfg.rounds}` + (S.cat ? ` · ${S.cat}` : ''));
+  setText($('#game .where'), S.phase === 'rps' ? '¿Quién pregunta?' : `Ronda ${S.round} de ${S.cfg.rounds}` + (S.level ? ` · ${LEVEL[S.level]}` : '') + (S.cat ? `\n${S.cat}` : ''));
   rScore(); ({ rps: rRps, pick: rPick, play: rPlay })[ph](); tick();
 }
 // Marcador: el dinero de cada bando, siempre a la vista. No adelanta el resultado antes de abrir las trampillas.
@@ -99,38 +100,47 @@ function rScore() {
 // Entrada
 $$('.rain').forEach(r => { for (let i = 0; i < 16; i++) { const w = h('div', { className: 'wad' }), s = 34 + (i * 17) % 38;
   w.style.cssText = `--w:${s}px;--x:${(i * 37) % 92}%;--y:${20 + (i * 29) % 150}px;--t:${2.6 + (i % 5) * .7}s;--d:-${(i * 1.13) % 6}s;--r:${i % 2 ? 300 : -260}deg`; r.append(w); } });
-const roomName = r => r === 'principal' ? 'Sala principal' : 'Sala ' + r;
-function roomNote() { $('#roomNote').textContent = room === 'principal' ? 'El primero en entrar es el administrador.' : `Vas a entrar en la sala «${room}».`; }
-$('#name').value = store.get('name') || ''; $('#room').value = room === 'principal' ? '' : room; roomNote();
-$('#room').oninput = e => { room = cleanRoom(e.target.value); roomNote(); };
-$('#join').onsubmit = async e => {
-  e.preventDefault(); const b = $('#enter'), name = $('#name').value.trim(); if (!name) return $('#name').focus();
-  b.disabled = true; b.textContent = 'Entrando…'; store.set('name', name);
-  try {
-    const r = await rpc('aum_join', { p_room: room, p_name: name });
-    if (r.error) toast(r.error);
-    else { store.set('token:' + room, r.token); begin(r.token); }
-  } catch { toast('No hay conexión con el servidor. Prueba otra vez.'); }
-  b.disabled = false; b.textContent = 'Entrar';
+const roomName = r => r === 'principal' ? 'Sala principal' : 'Sala ' + r, isCode = r => /^\d{4}$/.test(r);
+// Inicio: con enlace o QR se entra directo a esa sala; si no, se crea una o se escribe el código.
+let invited = false;
+function home(r) { invited = !!r; if (r) room = r; $('#invited').hidden = !invited; $('#choose').hidden = invited; setText($('#enter'), invited ? `Entrar en la ${roomName(room).toLowerCase()}` : ''); if (!invited) history.replaceState(null, '', location.pathname); }
+$('#name').value = store.get('name') || '';
+$('#code').oninput = e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); };
+$('#other').onclick = () => home();
+async function enter(btn, fn, args) {
+  const name = user ? user.name : $('#name').value.trim(); if (!name) { toast('Escribe tu nombre'); return $('#name').focus(); }
+  const t = btn.textContent, all = $$('#join button'); all.forEach(b => b.disabled = true); btn.textContent = 'Un momento…'; if (!user) store.set('name', name);
+  try { const r = await rpc(fn, { ...args, p_name: name, p_user: user?.user ?? null }); if (r.error) toast(r.error); else { room = r.room; store.set('token:' + room, r.token); begin(r.token); } }
+  catch { toast('No hay conexión con el servidor. Prueba otra vez.'); }
+  all.forEach(b => b.disabled = false); btn.textContent = t;
+}
+$('#create').onclick = e => enter(e.currentTarget, 'aum_create', {});
+$('#name').onkeydown = e => { if (e.key === 'Enter' && !invited && !isCode($('#code').value)) { e.preventDefault(); e.target.blur(); } };
+$('#join').onsubmit = e => {
+  e.preventDefault(); if (invited) return enter($('#enter'), 'aum_join', { p_room: room });
+  const c = $('#code').value; if (!isCode(c)) { toast('El código tiene 4 cifras'); return $('#code').focus(); }
+  enter($('#joinBtn'), 'aum_join', { p_room: c });
 };
 function begin(t) {
   token = t; applied = seq; skew = 0; fails = 0;
-  history.replaceState(null, '', room === 'principal' ? location.pathname : '?sala=' + room);
+  history.replaceState(null, '', '?sala=' + room);
   drawQr(); poll(); awake();
 }
 
 // Sala
-const link = () => location.origin + location.pathname + (room === 'principal' ? '' : '?sala=' + room);
+const link = () => location.origin + location.pathname + '?sala=' + room;
 function drawQr() { const q = qrcode(0, 'M'); q.addData(link()); q.make(); $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
 $('#share').onclick = async () => {
-  try { if (navigator.share) return await navigator.share({ title: 'Atrapa un millón', text: '¡Entra a jugar!', url: link() }); await navigator.clipboard.writeText(link()); toast('Enlace copiado'); }
+  try { if (navigator.share) return await navigator.share({ title: 'Atrapa un millón', text: isCode(room) ? `¡Entra a jugar! Sala ${room}` : '¡Entra a jugar!', url: link() }); await navigator.clipboard.writeText(link()); toast('Enlace copiado'); }
   catch (e) { if (e.name !== 'AbortError') toast(link()); }
 };
 const JOKERS = { quitar: ['Descarte', 'Quita una respuesta falsa', 'Quitar una falsa'], tiempo: ['+30 segundos', 'Más tiempo solo para ti', '+30 segundos'], paracaidas: ['Paracaídas', 'Recuperas la mitad de lo que pierdas en esa pregunta', 'Paracaídas'] };
+const LEVEL = ['', 'Fácil', 'Media', 'Difícil', 'Muy difícil'];
 const TEAMS = ['Equipo naranja', 'Equipo verde', 'Equipo rosa', 'Equipo azul'];
 const OPTS = {
   mode: [['solo', 'Cada uno por su cuenta'], ['teams', 'Por equipos']], teams: [2, 3, 4].map(v => [v, v + ' equipos']),
   money: [...[100000, 250000, 500000, 1000000].map(v => [v, eur(v)]), ['other', 'Otra']],
+  level: [['sube', 'Va subiendo'], ['1', 'Fácil'], ['2', 'Media'], ['3', 'Difícil'], ['4', 'Muy difícil']],
   format: [['tv', 'Como en la tele'], ['mix', 'Mezcladas'], ['4', 'Siempre 4'], ['3', 'Siempre 3'], ['2', 'Siempre 2']], secs: [30, 45, 60, 90].map(v => [v, String(v)]),
 };
 let otherOpen = false;
@@ -153,7 +163,7 @@ $('#start').onclick = async e => { e.target.disabled = true; await sendCfg(); aw
 
 function rLobby() {
   const { cfg, me } = S, admin = S.players.find(p => p.admin);
-  setText($('#lobbyTitle'), roomName(S.room)); setText($('#count'), S.players.length === 1 ? 'Estás solo en la sala' : `${S.players.length} personas en la sala`);
+  setText($('#lobbyTitle'), roomName(S.room)); $('#codeBox').hidden = !isCode(S.room); setText($('#codeBox b'), S.room); setText($('#count'), S.players.length === 1 ? 'Estás solo en la sala' : `${S.players.length} personas en la sala`);
   const T = teamed(), box0 = $('#people'), sig = JSON.stringify([S.players, T, cfg.teams, me.admin]);
   if (box0.dataset.sig !== sig) { box0.dataset.sig = sig; box0.className = T ? 'teams' : '';
     const tag = p => p.admin ? h('small', { textContent: T ? 'admin' : 'administrador' }) : p.away ? h('small', { textContent: 'ausente' }) : null;
@@ -165,12 +175,12 @@ function rLobby() {
         me.team !== i + 1 ? h('button', { className: 'joinT', textContent: 'Unirme', onclick: () => act('team', { team: i + 1 }) }) : null)))); }
   $('#fs').disabled = !me.admin; setText($('#setTitle'), me.admin ? 'Configura la partida' : 'La partida');
   const preset = OPTS.money.some(([v]) => v === cfg.money) && !otherOpen;
-  $$('#settings .seg').forEach(s => { const k = s.dataset.key; [...s.children].forEach(b => b.ariaPressed = String(k === 'money' && !preset ? b.dataset.v === 'other' : b.dataset.v === String(cfg[k]))); });
+  $$('#settings .seg').forEach(s => { const k = s.dataset.key; [...s.children].forEach(b => b.ariaPressed = String(k === 'money' && !preset ? b.dataset.v === 'other' : b.dataset.v === String(cfg[k] ?? 'sube'))); });
   $('[data-key=teams]').hidden = !T; setText($('#l-rounds'), T ? 'Preguntas para cada equipo' : 'Preguntas para cada uno');
   $('.other').hidden = preset; if (!preset && document.activeElement !== $('#moneyIn')) $('#moneyIn').value = group(cfg.money);
   const a = Math.ceil(cfg.rounds / 2), b = Math.max(0, cfg.rounds - a - 1);
   setText($('#formatNote'), cfg.format === 'tv' ? (cfg.rounds === 1 ? 'Una sola pregunta con 4 trampillas.' : `${a} con 4 trampillas, ${b ? b + ' con 3 y ' : ''}la última con 2.`) : cfg.format === 'mix' ? 'Cada ronda tiene 2, 3 o 4 trampillas al azar.' : cfg.format === '2' ? 'Todo a una sola respuesta, sin red.' : '');
-  setText($('#rounds'), String(cfg.rounds));
+  setText($('#levelNote'), (cfg.level ?? 'sube') === 'sube' ? 'Empieza con fáciles y acaba con muy difíciles.' : ''); setText($('#rounds'), String(cfg.rounds));
   for (const k in JOKERS) $('#j-' + k).checked = cfg.jokers.includes(k); $('#voteCfg').checked = cfg.vote;
   const cats = S.cats || [], box = $('#cats'); if (box.childElementCount !== cats.length) box.replaceChildren(...cats.map(c => h('button', { type: 'button', textContent: c, onclick: () => {
     let on = S.cfg.cats.length ? S.cfg.cats : S.cats; on = on.includes(c) ? on.filter(x => x !== c) : [...on, c];
@@ -186,9 +196,9 @@ $('#throws').append(...Object.entries(HAND).map(([k, [e, t]]) => h('button', { t
 function rRps() {
   const k = `r${S.game}-${S.rpsNo}-${S.rpsShow}`, me = side(S.me.side), inIt = me && S.sides.filter(x => x.contender || (S.rpsShow && x.throw)).includes(me);
   if (key !== k) { key = k; if (S.rpsShow) buzz([30, 200, 30, 200, 60]); }
-  const drum = S.rpsShow && now() - S.started < 1100, cont = S.sides.filter(x => S.rpsShow ? x.throw : x.contender), winners = cont.filter(x => x.contender), done = S.rpsShow && !drum;
-  setText($('#rps h2'), done ? (S.rpsNote === 'tie' ? '¡Empate! Otra vez' : winners.length === 1 ? `Empieza ${who(winners[0])}` : `Siguen ${list(winners.map(who))}`) : 'Piedra, papel o tijera');
-  setText($('#rps .sub'), done ? (S.rpsNote === 'luck' ? 'Demasiados empates: lo ha decidido el azar.' : '') : drum ? '¡Ya!' : inIt ? (me.thrown ? 'Esperando a los demás…' : S.rpsNo === 1 ? 'Elige rápido. Quien gana empieza.' : 'Elige otra vez.') : 'Mira quién empieza.');
+  const drum = S.rpsShow && now() - S.started < 1100, cont = S.sides.filter(x => S.rpsShow ? x.throw : x.contender), winners = cont.filter(x => x.contender), done = S.rpsShow && !drum, first = side(S.first);
+  setText($('#rps h2'), done ? (S.rpsNote === 'tie' ? '¡Empate! Otra vez' : winners.length === 1 ? (winners[0] === me ? (me.team ? '¡Ganáis!' : '¡Ganas!') : `Gana ${who(winners[0])}`) : `Siguen ${list(winners.map(who))}`) : 'Piedra, papel o tijera');
+  setText($('#rps .sub'), done ? (S.rpsNote === 'luck' ? 'Demasiados empates: lo decide el azar. ' : '') + (first ? `La primera pregunta es para ${first === me ? (me.team ? 'vosotros' : 'ti') : who(first)}.` : '') : drum ? '¡Ya!' : inIt ? (me.thrown ? 'Esperando a los demás…' : S.rpsNo === 1 ? `Elige rápido. Quien gana pregunta: la primera es para ${S.sides.length > 2 ? 'otro' : 'el otro'}.` : 'Elige otra vez.') : 'Mira quién gana.');
   $('#throws').hidden = S.rpsShow || !inIt || me.thrown;
   $('#duel').replaceChildren(...cont.map(x => h('li', { className: drum ? 'shake' : done && S.rpsNote !== 'tie' ? (x.contender ? 'win' : 'lost') : '' },
     h('span', { textContent: done ? HAND[x.throw][0] : S.rpsShow ? '✊' : x.throw ? HAND[x.throw][0] : x.thrown ? '👍' : '…' }), x.name, h('small', { textContent: S.rpsShow ? '' : x.thrown ? 'Listo' : 'Eligiendo' }))));
@@ -293,11 +303,12 @@ function reveal() {
   setText($('#clock'), ''); $('#game .time').style.visibility = 'hidden';
   if (t < end) return;
   const x = side(S.turn), box = $('#result'), mineT = myTurn(), alive = S.sides.filter(s => s.money > 0 && s.here), nx = alive.find(s => S.sides.indexOf(s) > S.sides.indexOf(x));
-  const last = !nx && (!alive.length || S.round >= S.cfg.rounds || (alive.length === 1 && S.sides.length > 1)), then = nx || alive[0];
+  const won = alive.length === 1 && S.sides.length > 1 && alive[0], last = !alive.length || won || (!nx && S.round >= S.cfg.rounds), then = nx || alive[0];
   if (!panelUp) {
     panelUp = true; box.hidden = false; const saved = x.money - S.bet[S.correct], verb = mineT ? (teamed() ? 'Salváis' : 'Salvas') : `${Who(x)} salva`;
     box.querySelector('h3').textContent = !x.money ? (mineT ? (teamed() ? 'Os quedáis sin nada' : 'Te quedas sin nada') : `${Who(x)} se queda sin nada`) : x.money === x.prev && !saved ? (mineT ? '¡Todo a salvo!' : `${Who(x)} lo salva todo`) : `${verb} ${eur(x.money)}`;
     box.querySelector('p').textContent = saved > 0 ? `El paracaídas devuelve ${eur(saved)}.` : x.money < x.prev ? `Se han ido ${eur(x.prev - x.money)}.` : `Sigue${mineT ? (teamed() ? 'is' : 's') : ''} con ${eur(x.money)}.`.replace('Sigueis', 'Seguís');
+    if (won) box.querySelector('p').append(' ', h('b', { textContent: won.id !== S.me.side ? `Gana ${who(won)}.` : teamed() ? '¡Habéis ganado!' : '¡Has ganado!' }));
     x.money ? snd.win() : snd.lose(); rScore();
   }
   const s = Math.max(0, Math.ceil((S.deadline - now()) / 1000)), b = $('#next'); b.hidden = !S.me.admin; setText(b, last ? 'Ver el resultado final' : S.sides.length === 1 ? 'Siguiente pregunta' : 'Siguiente turno');
@@ -307,15 +318,44 @@ $('#next').onclick = async e => { e.target.disabled = true; await act('next'); e
 
 // Final
 function rEnd() {
-  const k = 'e' + S.game, r = [...S.sides].sort((a, b) => b.money - a.money || (b.out || 99) - (a.out || 99)), top = r[0]?.money || 0, w = r.filter(p => p.money === top && top), admin = S.players.find(p => p.admin);
+  const k = 'e' + S.game, r = [...S.sides].sort((a, b) => b.won - a.won || a.quit - b.quit || b.money - a.money || (b.out || 99) - (a.out || 99)), top = r[0]?.money || 0, w = r.filter(p => p.won), admin = S.players.find(p => p.admin);
   if (key !== k) { key = k; const won = w.some(p => p.id === S.me.side); $('#end h2').textContent = !w.length ? 'Nadie salva nada' : S.sides.length === 1 ? 'Te llevas' : won && w.length === 1 ? (teamed() ? '¡Habéis ganado!' : '¡Has ganado!') : w.length > 1 ? `Empatan ${list(w.map(who))}` : `Gana ${who(w[0])}`;
     $('#end .prize').textContent = w.length ? eur(top) : 'La casa gana'; $('#end .stage').hidden = !w.length;
-    let pos = 0, prev; $('#end .rank').replaceChildren(...r.map((p, i) => { if (!prev || prev.money !== p.money || prev.out !== p.out) pos = i + 1; prev = p; const mates = p.team ? S.players.filter(q => q.side === p.id).map(q => q.name) : [];
-      return h('li', { className: (p.id === S.me.side ? 'me ' : '') + (p.money ? '' : 'zero') }, h('span', { textContent: pos }), h('span', { textContent: p.name + (mates.length ? `: ${list(mates)}` : '') }), h('b', { textContent: p.money || !p.out ? eur(p.money) : `Cayó en la ronda ${p.out}` })); }));
+    let pos = 0, prev; $('#end .rank').replaceChildren(...r.map((p, i) => { if (!prev || prev.money !== p.money || prev.out !== p.out || prev.quit !== p.quit) pos = i + 1; prev = p; const mates = p.team ? S.players.filter(q => q.side === p.id).map(q => q.name) : [];
+      return h('li', { className: (p.id === S.me.side ? 'me ' : '') + (p.money && !p.quit ? '' : 'zero') }, h('span', { textContent: pos }), h('span', { textContent: p.name + (mates.length ? `: ${list(mates)}` : '') }), h('b', { textContent: p.quit ? 'Se fue' : p.money || !p.out ? eur(p.money) : `Cayó en la ronda ${p.out}` })); }));
     won ? snd.win() : snd.lose(); }
   $('#again').hidden = !S.me.admin; setText($('#waitAgain'), S.me.admin ? '' : `Esperando a que ${admin?.name ?? 'el administrador'} prepare otra`);
 }
 $('#again').onclick = () => act('lobby');
+
+// ---------- Cuenta y ranking ----------
+let user = null; try { user = JSON.parse(store.get('user')); } catch { }
+function setUser(u) { user = u; store.set('user', u && JSON.stringify(u)); rUser(); }
+function rUser() { $('#nameBox').hidden = !!user; $('#asUser').hidden = !user; setText($('#asUser b'), user?.name ?? ''); setText($('#acctBtn'), user ? 'Mi cuenta' : 'Registrarme'); $('#rankJoin').hidden = !!user; $('#acctForm').hidden = !!user; $('#acctMe').hidden = !user; setText($('#acct h3'), user?.name ?? 'Tu cuenta'); }
+const many = (n, a, b) => `${group(n)} ${n === 1 ? a : b}`;
+async function loadRank() { const r = await rpc('aum_rank', { p_user: user?.user ?? null }); if (user && !r.me) setUser(null); return r; }
+async function openRank() {
+  const box = $('#rankList'), note = $('#rankNote'); $('#acct').close(); box.replaceChildren(); setText(note, 'Cargando…'); if (!$('#rank').open) $('#rank').showModal();
+  try {
+    const r = await loadRank(), row = x => h('li', { className: (x.me ? 'me ' : '') + (x.wins ? '' : 'zero') }, h('span', { textContent: x.pos }), h('span', { textContent: x.name }, h('small', { textContent: many(x.games, 'partida', 'partidas') })), h('b', { textContent: many(x.wins, 'victoria', 'victorias') }));
+    setText(note, r.total ? many(r.total, 'usuario registrado', 'usuarios registrados') : 'Aún no se ha registrado nadie. ¡Sé el primero!');
+    box.replaceChildren(...r.top.map(row), ...(r.me && !r.top.some(x => x.me) ? [row(r.me)] : []));
+  } catch { setText(note, 'No se ha podido cargar. Prueba otra vez.'); }
+}
+async function openAcct() {
+  $('#rank').close(); setText($('#acctErr'), ''); $('#uName').value = store.get('name') || ''; $('#uPass').value = ''; setText($('#acctMe p'), ''); $('#acct').showModal(); if (!user) return;
+  try { const { me } = await loadRank(); if (me) setText($('#acctMe p'), me.games ? `Vas en el puesto ${me.pos}, con ${many(me.wins, 'victoria', 'victorias')} en ${many(me.games, 'partida', 'partidas')}.` : 'Todavía no has terminado ninguna partida.'); } catch { }
+}
+$('#acctForm').onsubmit = async e => {
+  e.preventDefault(); const err = $('#acctErr'), bs = $$('#acctForm button'); setText(err, ''); bs.forEach(b => b.disabled = true);
+  try { const r = await rpc(e.submitter?.value === 'login' ? 'aum_login' : 'aum_register', { p_name: $('#uName').value, p_pass: $('#uPass').value, p_player: token });
+    if (r.error) setText(err, r.error); else { setUser(r); $('#uPass').value = ''; $('#acct').close(); toast(`¡Hola, ${r.name}! Tus victorias ya cuentan`); } }
+  catch { setText(err, 'No hay conexión con el servidor. Prueba otra vez.'); }
+  bs.forEach(b => b.disabled = false);
+};
+$('#logout').onclick = () => { setUser(null); $('#acct').close(); };
+$$('[data-rank]').forEach(b => b.onclick = openRank); $$('[data-acct]').forEach(b => b.onclick = openAcct); $$('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+rUser();
 
 // ---------- Reloj ----------
 let lastSec;
@@ -334,12 +374,14 @@ setInterval(tick, 200);
 // ---------- Menú ----------
 $$('[data-menu]').forEach(b => b.onclick = () => {
   const go = (t, f, c = '') => h('button', { type: 'button', textContent: t, className: c, onclick: () => { $('#menu').close(); f(); } }), a = S.me.admin, inGame = S.phase !== 'lobby';
-  $('#menu div').replaceChildren(...[go(muted ? 'Activar el sonido' : 'Quitar el sonido', () => { muted = !muted; store.set('mute', muted ? '1' : null); }), inGame ? go('Compartir enlace', () => $('#share').click()) : null,
+  $('#menu div').replaceChildren(...[go(muted ? 'Activar el sonido' : 'Quitar el sonido', () => { muted = !muted; store.set('mute', muted ? '1' : null); }), inGame ? go('Compartir enlace', () => $('#share').click()) : null, go('Ranking', openRank), go(user ? 'Mi cuenta' : 'Registrarme', openAcct),
     a && ['rps', 'pick', 'play'].includes(S.phase) && !S.rpsShow ? go('Acabar ya el tiempo', () => act('close')) : null, a && inGame ? go('Terminar la partida', () => act('lobby'), 'danger') : null,
     go('Salir de la sala', () => act('leave'), 'danger'), go('Volver al juego', () => { })].filter(Boolean));
   $('#menu').showModal();
 });
-$('#menu').onclick = e => { if (e.target === e.currentTarget) e.target.close(); };
+$$('dialog').forEach(d => d.onclick = e => { if (e.target === d) d.close(); });
 
-// Si este móvil ya estaba en la sala, vuelve a su sitio con su dinero.
-const saved = store.get('token:' + room); show('home'); if (saved) begin(saved);
+// Si este móvil ya estaba en una sala, vuelve a su sitio con su dinero. Sin enlace, solo si fue hace poco.
+const asked = new URLSearchParams(location.search).get('sala'), [lastRoom, lastAt] = (store.get('last') || (store.get('token:principal') ? 'principal|' + Date.now() : '')).split('|');
+if (!asked && lastRoom && Date.now() - lastAt < 3 * 3600e3) { room = lastRoom; quiet = true; }
+const saved = asked || quiet ? store.get('token:' + room) : null; home(asked ? room : ''); show('home'); if (saved) begin(saved);
