@@ -254,14 +254,15 @@ function rHunt() {
 }
 setInterval(rHunt, 1000);
 $('#stopHunt').onclick = stopHunt;
-$('#callMate').onclick = async () => { const url = location.origin + location.pathname; try { if (navigator.share) return await navigator.share({ title: 'Atrapa un millón', text: 'Estoy buscando rival. Entra y dale a «Jugar online».', url }); await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch (e) { if (e.name !== 'AbortError') toast(url); } };
+$('#callMate').onclick = async () => { const url = location.origin + location.pathname; try { if (navigator.share) return await navigator.share({ title: 'Todo o Trampa', text: 'Estoy buscando rival en Todo o Trampa. Entra y dale a «Jugar online».', url }); await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch (e) { if (e.name !== 'AbortError') toast(url); } };
 addEventListener('pagehide', () => { if (hunt?.token) quit(hunt); });
 
 // Sala
+{ const r = $('#rules').cloneNode(true); r.id = ''; $('#settings').append(r); }
 const link = () => location.origin + location.pathname + '?sala=' + room;
 function drawQr() { const q = qrcode(0, 'M'); q.addData(link()); q.make(); $('#qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
 $('#share').onclick = async () => {
-  try { if (navigator.share) return await navigator.share({ title: 'Atrapa un millón', text: isCode(room) ? `¡Entra a jugar! Sala ${room}` : '¡Entra a jugar!', url: link() }); await navigator.clipboard.writeText(link()); toast('Enlace copiado'); }
+  try { if (navigator.share) return await navigator.share({ title: 'Todo o Trampa', text: isCode(room) ? `¡Entra a jugar a Todo o Trampa! Sala ${room}` : '¡Entra a jugar a Todo o Trampa!', url: link() }); await navigator.clipboard.writeText(link()); toast('Enlace copiado'); }
   catch (e) { if (e.name !== 'AbortError') toast(link()); }
 };
 const JOKERS = { quitar: ['Descarte', 'Quita una respuesta falsa', 'Quitar una falsa'], tiempo: ['+30 segundos', 'Más tiempo solo para ti', '+30 segundos'], paracaidas: ['Paracaídas', 'Recuperas la mitad de lo que pierdas en esa pregunta', 'Paracaídas'] };
