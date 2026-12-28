@@ -47,7 +47,6 @@ small,.note,.fine{font-size:14px;color:var(--soft)}
 .top{position:absolute;z-index:3;inset:calc(10px + env(safe-area-inset-top)) 16px auto;display:flex;justify-content:space-between}
 .top button{background:var(--deep);font-weight:600}
 #nameBox{display:grid;gap:8px}
-#asUser{font-size:20px}#asUser b{font:900 30px/1 var(--cond);margin-left:4px}
 #join{background:var(--deep);padding:26px 20px calc(18px + env(safe-area-inset-bottom));display:grid;gap:10px}
 #join>*{width:100%;max-width:480px;margin-inline:auto}
 h1{font-size:clamp(50px,16vw,84px);letter-spacing:-.01em}
@@ -67,6 +66,13 @@ details .note{margin-top:8px}
 /* Sala */
 #lobby h2{font-size:34px}#lobby h3,#menu h3{font-size:26px;margin-bottom:10px}
 .cols{display:grid;gap:28px;padding:8px 0 130px}
+.wins{position:relative;z-index:2;display:flex;align-items:center;gap:10px;flex:none;background:var(--deep);border-radius:8px;padding:5px 10px;margin-bottom:6px;font-size:15px;font-weight:600}
+.wins small{color:var(--soft)}
+.wins div{flex:1;min-width:0;display:flex;align-items:center;gap:14px;overflow-x:auto;scrollbar-width:none}
+.wins .two{justify-content:center;gap:8px;overflow:hidden}
+.wins p{display:flex;align-items:center;gap:6px;flex:none;margin:0}
+.wins span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wins b{font:900 24px/1 var(--cond);color:var(--cash);font-variant-numeric:tabular-nums}
 #people{display:flex;flex-wrap:wrap;gap:8px}
 #people li{display:flex;align-items:center;gap:8px;background:var(--metal);border-radius:8px;padding-left:14px;min-height:44px;font-weight:600}
 #people li:not(:has(button)){padding-right:14px}
@@ -204,10 +210,9 @@ output{font-size:30px;width:52px;text-align:center}
 dialog{border:0;border-radius:14px;background:var(--deep);color:var(--paper);width:min(360px,calc(100vw - 32px));padding:20px}
 dialog::backdrop{background:#000a}
 dialog h3{font-size:30px;margin-bottom:10px}
-#menu div,.acts,#acctForm{display:grid;gap:8px}#menu button,.acts button:not(.big),#acctForm button:not(.big){width:100%;font-weight:600}.danger{background:none;border:2px solid var(--bad)}
-#acctForm{gap:12px}#acctForm label{display:block;margin-bottom:4px}#acctErr{color:#ff9da0;font-weight:600}#acctErr:empty{display:none}
+#menu div,.acts{display:grid;gap:8px}#menu button,.acts button:not(.big){width:100%;font-weight:600}.danger{background:none;border:2px solid var(--bad)}
 #rank[open]{display:flex;flex-direction:column;max-height:88dvh;width:min(440px,calc(100vw - 24px))}
-#rankList{overflow-y:auto;margin:8px 0 14px;flex:0 1 auto}#rankList li{border-color:var(--line)}#rankList small{display:inline-block;width:100%;line-height:1.2}
+#rankList li>:nth-child(2){white-space:normal}#rankList{overflow-y:auto;margin:8px 0 14px;flex:0 1 auto}#rankList li{border-color:var(--line)}#rankList small{display:inline-block;width:100%;line-height:1.2}
 
 @media(min-width:760px){
   .cols{grid-template-columns:1fr 1.2fr;gap:48px}#qr{width:170px}
